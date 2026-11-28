@@ -35,7 +35,8 @@
   function build() {
     const P = window.PALETTE;
     const { makeChar } = window.RIG;
-    const { Animator, makeWalkClip, makeIdleClip, makeHitClip, makeDeathClip, makeGroundRiseClip } = window.ANIMATOR;
+    const { Animator, makeShambleClip, makeIdleClip, makeHitClip, makeDeathForwardClip, makeGroundRiseClip, makeAttackClip } = window.ANIMATOR;
+    const { box, flat } = window.RIG;
 
     // random torn-clothes color for variety
     const clothColor = P.clothes[Math.floor(Math.random() * P.clothes.length)];
@@ -47,13 +48,24 @@
       eyes:  true,
     });
 
+    // Torn clothes + exposed ribs + one bloody sleeve, so walkers read as individuals
+    rig.torso.add(
+      box(0.50, 0.10, 0.06, P.pickup, 0, 0.12, 0.27, false),
+      box(0.50, 0.10, 0.06, P.pickup, 0, -0.08, 0.27, false),
+      box(0.40, 0.30, 0.04, P.blood, -0.14, 0.30, 0.26, false)
+    );
+    rig.aR.add(box(0.27, 0.34, 0.27, P.blood, 0, -0.25, 0, false));
+    rig.head.add(box(0.2, 0.16, 0.05, P.blood, 0.15, 0.2, 0.31, false)); // head wound
+    rig.head.rotation.z = 0.0;
+
     // set up animator
     const anim = new Animator(rig);
-    anim.addClip(makeWalkClip(0.9));
+    anim.addClip(makeShambleClip(0.8));
     anim.addClip(makeIdleClip());
     anim.addClip(makeHitClip());
-    anim.addClip(makeDeathClip());
+    anim.addClip(makeDeathForwardClip());
     anim.addClip(makeGroundRiseClip());
+    anim.addClip(makeAttackClip());
     anim.play('idle');
 
     return { rig, anim };
@@ -98,11 +110,13 @@
       return;
     }
     if (state.dead) {
-      anim.forcePlay('death');
+      anim.play('death');
       anim.update(dt);
       return;
     }
-    if (state.hitFlash > 0) {
+    if (state.attackT > 0) {
+      anim.play('attack');
+    } else if (state.hitFlash > 0) {
       anim.play('hit');
     } else if (moving) {
       anim.play('walk');

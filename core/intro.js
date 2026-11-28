@@ -32,7 +32,7 @@
     'left: 50%',
     'top: 50%',
     'transform: translate(-50%, -50%) scale(0.92)',
-    'width: 320px',
+    'width: 360px',
     'box-sizing: border-box',
     'background: rgba(14, 20, 26, 0.94)',
     'border: 3px solid #e07a35',
@@ -50,7 +50,7 @@
 
   cardEl.innerHTML = [
     '<div style="display:flex;gap:14px;align-items:center;">',
-    '  <canvas id="intro-portrait-cvs" width="16" height="16" style="width:64px;height:64px;image-rendering:pixelated;image-rendering:crisp-edges;border:2px solid #b8572a;background:#070a0d;flex-shrink:0;"></canvas>',
+    '  <canvas id="intro-portrait-cvs" width="32" height="32" style="width:96px;height:96px;image-rendering:pixelated;image-rendering:crisp-edges;border:2px solid #b8572a;background:#070a0d;flex-shrink:0;"></canvas>',
     '  <div style="overflow:hidden;">',
     '    <div id="intro-card-name" style="font-size:24px;letter-spacing:2px;color:#f2e6c9;text-shadow:2px 2px 0 #0e141a;line-height:1.1;"></div>',
     '    <div id="intro-card-role" style="font-size:13px;letter-spacing:1.5px;color:#e8c547;margin-top:4px;text-shadow:1px 1px 0 #0e141a;"></div>',
@@ -104,36 +104,99 @@
     }
   });
 
-  /* ── 2. Procedural 16x16 Pixel Portrait ──────────────────────────── */
-  function renderPortrait(canvas, colors) {
+  /* ── 2. Procedural 32x32 pixel portraits, one design per zombie type ── */
+  function renderPortrait(canvas, colors, type) {
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, 16, 16);
+    ctx.clearRect(0, 0, 32, 32);
 
-    const headCol = toHex(colors.head || 0x6f9a4a);
-    const bodyCol = toHex(colors.body || 0x3f6b3a);
-    const eyeCol = toHex(colors.eyes || 0xff3b2f);
+    const head = toHex(colors.head || 0x6f9a4a);
+    const body = toHex(colors.body || 0x3f6b3a);
+    const eye = toHex(colors.eyes || 0xff3b2f);
+    const DARK = '#0e141a';
+    const px = function (x, y, w, h, c) { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
 
-    // Torso / shoulders
-    ctx.fillStyle = bodyCol;
-    ctx.fillRect(3, 9, 10, 7);
+    // Backdrop: faint vignette glow in the type's eye colour
+    const grad = ctx.createRadialGradient(16, 14, 2, 16, 14, 20);
+    grad.addColorStop(0, eye + '55');
+    grad.addColorStop(1, 'rgba(7,10,13,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 32, 32);
 
-    // Head
-    ctx.fillStyle = headCol;
-    ctx.fillRect(4, 2, 8, 7);
+    // Shared helpers: shoulders/torso then head (dark outline first for a chunky look)
+    function torso(x, w, col) { px(x - 1, 21, w + 2, 11, DARK); px(x, 22, w, 10, col); }
+    function skull(x, y, w, h, col) { px(x - 1, y - 1, w + 2, h + 2, DARK); px(x, y, w, h, col); px(x, y, w, 2, 'rgba(0,0,0,0.30)'); }
 
-    // Brow shadow / hairline
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    ctx.fillRect(4, 2, 8, 2);
-
-    // Glowing eyes
-    ctx.fillStyle = eyeCol;
-    ctx.fillRect(5, 5, 2, 1);
-    ctx.fillRect(9, 5, 2, 1);
-
-    // Mouth / jaw detail
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
-    ctx.fillRect(6, 7, 4, 1);
+    switch (type) {
+      case 'runner': {
+        // gaunt, narrow, snarling with open jaw and teeth
+        torso(8, 16, body);
+        px(11, 22, 10, 1, '#d8cfae'); px(11, 24, 10, 1, '#d8cfae');          // ribs
+        skull(9, 5, 14, 15, head);
+        px(11, 10, 3, 2, eye); px(18, 10, 3, 2, eye);
+        px(11, 15, 10, 4, DARK);                                              // open mouth
+        px(12, 15, 1, 2, '#f2e6c9'); px(14, 15, 1, 2, '#f2e6c9'); px(17, 15, 1, 2, '#f2e6c9'); px(19, 15, 1, 2, '#f2e6c9');
+        px(7, 8, 2, 8, DARK); px(23, 8, 2, 8, DARK);                          // motion streaks
+        break;
+      }
+      case 'brute': {
+        // huge, wide, armoured with spikes and heavy brow
+        torso(2, 28, body);
+        px(2, 21, 6, 5, '#5a6068'); px(24, 21, 6, 5, '#5a6068');              // pauldrons
+        px(4, 17, 2, 4, '#b8572a'); px(26, 17, 2, 4, '#b8572a');              // spikes
+        skull(7, 4, 18, 17, head);
+        px(7, 9, 18, 3, DARK);                                                // heavy brow
+        px(10, 11, 4, 2, eye); px(18, 11, 4, 2, eye);
+        px(11, 17, 10, 2, DARK);
+        px(13, 22, 6, 6, '#5a6068');                                          // chest plate
+        break;
+      }
+      case 'spitter': {
+        // hunched, swollen glowing throat sac and dripping chin
+        torso(8, 16, body);
+        px(10, 23, 3, 3, '#9bff3a'); px(18, 25, 3, 3, '#9bff3a');             // acid pustules
+        skull(9, 4, 14, 13, head);
+        px(11, 8, 3, 2, eye); px(18, 8, 3, 2, eye);
+        px(12, 12, 8, 2, DARK);
+        px(10, 17, 12, 5, '#1a2a12'); px(11, 17, 10, 4, '#9bff3a');           // throat sac
+        px(15, 21, 2, 5, '#9bff3a'); px(15, 27, 2, 2, '#c8ff7a');             // drool
+        break;
+      }
+      case 'bloater': {
+        // fat, round, pink pustules, hot core, venting valves
+        px(3, 17, 26, 15, DARK); px(4, 18, 24, 14, body);
+        px(7, 21, 5, 5, '#c26a6a'); px(20, 20, 6, 6, '#c26a6a'); px(14, 26, 5, 5, '#c26a6a');
+        px(13, 19, 6, 5, '#d63a2f');                                          // hot core
+        px(5, 14, 3, 4, '#5a6068'); px(24, 14, 3, 4, '#5a6068');              // valves
+        skull(10, 4, 12, 12, head);
+        px(12, 8, 2, 2, eye); px(18, 8, 2, 2, eye);
+        px(13, 12, 6, 2, DARK);
+        break;
+      }
+      case 'leaper': {
+        // lean predator: crouched, clawed, glowing brow band
+        torso(9, 14, body);
+        px(3, 20, 5, 4, DARK); px(24, 20, 5, 4, DARK);                        // reaching arms
+        px(2, 24, 2, 5, '#d8cfae'); px(5, 24, 2, 5, '#d8cfae'); px(25, 24, 2, 5, '#d8cfae'); px(28, 24, 2, 5, '#d8cfae'); // claws
+        skull(10, 6, 12, 13, head);
+        px(10, 9, 12, 1, '#ffd75e');                                          // glowing brow
+        px(12, 11, 3, 2, eye); px(18, 11, 3, 2, eye);
+        px(13, 16, 6, 2, DARK);
+        px(15, 19, 2, 2, '#d8cfae');
+        for (let i = 0; i < 3; i++) px(15, 21 + i * 3, 2, 2, '#3f6b3a');      // spine ridge
+        break;
+      }
+      default: {
+        // walker: torn shirt, exposed ribs, head wound, lolling head
+        torso(7, 18, body);
+        px(11, 24, 10, 1, '#d8cfae'); px(11, 26, 10, 1, '#d8cfae');
+        px(9, 22, 5, 5, '#8e1b1b');                                           // blood
+        skull(9, 5, 14, 14, head);
+        px(11, 10, 3, 2, eye); px(18, 10, 3, 2, eye);
+        px(12, 15, 8, 2, DARK);
+        px(19, 6, 4, 3, '#8e1b1b');                                           // head wound
+      }
+    }
   }
 
   function renderPips(container, count, filledColor) {
@@ -188,7 +251,7 @@
     elDesc.textContent = info.desc;
     elTipText.textContent = info.tip;
 
-    renderPortrait(elPortrait, info.colors || {});
+    renderPortrait(elPortrait, info.colors || {}, item.type);
     renderPips(elPipsSpeed, info.speed || 1, '#e07a35');
     renderPips(elPipsHealth, info.health || 1, '#e07a35');
     renderPips(elPipsDanger, info.danger || 1, '#d63a2f');

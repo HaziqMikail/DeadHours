@@ -96,6 +96,7 @@
   let waveWait = 0;
   let spawnT = 0;
   let mfT = 0;
+  let groanT = 2;
   let hi = 0;
   let offered = [];
   let dashT = 0;
@@ -116,6 +117,7 @@
   let hazards = [];
   let spitShots = [];
   let queue = [];
+  let dying = [];   // killed zombies still playing their death animation
 
   const pp = { x: 0, z: 0 };
   const aim = { x: 0, z: -1 };
@@ -313,17 +315,11 @@
     return false;
   }
 
-  /* ── Map Loading & Section Doors ─────────────────────────────────── */
+  /* ── Map Loading ─────────────────────────────────── */
   const MAP_IDS = ['map1', 'map2', 'map3'];
 
   function getMapLocalRound(globalRound) {
     return ((globalRound - 1) % CF.roundsPerMap) + 1;
-  }
-
-  function getUnlockedSections(localRound) {
-    if (localRound === 1) return 1;
-    if (localRound === 2) return 2;
-    return 3; // Rounds 3, 4, 5 have all 3 sections (Round 5 seals boss arena)
   }
 
   // Free per-map GPU resources (floor texture/geometry/material). Shared RIG caches are kept.
@@ -337,7 +333,7 @@
     });
   }
 
-  function loadMap(idx, seed, localRound) {
+  function loadMap(idx, seed) {
     if (currentMap) {
       scene.remove(currentMap.group);
       disposeMap(currentMap);
@@ -346,56 +342,20 @@
 
     const mapId = MAP_IDS[idx % MAP_IDS.length];
     const mapDef = REG.maps[mapId];
-    const isBoss = (localRound === CF.roundsPerMap);
-    const unlocked = getUnlockedSections(localRound);
 
-    currentMap = MB.buildMap(mapDef, seed, unlocked, isBoss);
+    currentMap = MB.buildMap(mapDef, seed);
     scene.add(currentMap.group);
     REN.applyMapLighting(currentMap.lighting);
 
     // Spawn ambient particles (ash / spore / ember)
     initAmbParticles(currentMap.particles);
 
-    // Place player: in Boss round, start inside Section 3 (near entrance of boss arena)
-    if (isBoss) {
-      pp.x = currentMap.bossStart.x - 10;
-      pp.z = currentMap.bossStart.z;
-    } else {
-      pp.x = currentMap.playerStart.x;
-      pp.z = currentMap.playerStart.z;
-    }
+    // Whole map is open from the start; the player is never teleported afterwards.
+    pp.x = currentMap.playerStart.x;
+    pp.z = currentMap.playerStart.z;
     pushOut(pp, 0.45);
     camTarget.x = pp.x;
     camTarget.z = pp.z;
-    rebuildFlowField();
-  }
-
-  function updateSectionDoors(localRound) {
-    if (!currentMap) return;
-    const isBoss = (localRound === CF.roundsPerMap);
-    const unlocked = getUnlockedSections(localRound);
-
-    for (const d of currentMap.doors) {
-      const shouldOpen = isBoss ? false : (unlocked >= d.gateSec);
-      if (d.open !== shouldOpen) {
-        d.open = shouldOpen;
-        d.mesh.visible = !shouldOpen;
-        currentMap.navGrid[d.col][d.row] = shouldOpen ? 0 : 1;
-        if (!shouldOpen && currentMap.colliders.indexOf(d) === -1) {
-          currentMap.colliders.push(d);
-        }
-      }
-    }
-
-    if (isBoss) {
-      // Move player into boss arena (Section 3) if outside
-      const cell = worldToCell(pp.x, pp.z);
-      if (currentMap.sectionGrid[cell.col][cell.row] !== 3) {
-        pp.x = currentMap.bossStart.x - 10;
-        pp.z = currentMap.bossStart.z;
-        pushOut(pp, 0.45);
-      }
-    }
     rebuildFlowField();
   }
 
@@ -500,6 +460,11 @@
     hazards.push({ x, z, r: 0, warn: dur, maxWarn: dur, type: 'lane', dmg: 0, zdmg: 0, life: 0, m });
   }
 
+  // Play a zombie voice, attenuated and panned by where the zombie is relative to the player
+  function zvoice(z, ev) {
+    AUD.zombie(z.id, ev, Math.hypot(z.x - pp.x, z.z - pp.z), z.x - pp.x);
+  }
+
   /* ── Health Bars & Zombies ───────────────────────────────────────── */
   const barBgGeo = new THREE.PlaneGeometry(1, 0.16);
   const barFgGeo = new THREE.PlaneGeometry(1, 0.16).translate(0.5, 0, 0);
@@ -521,6 +486,7 @@
       maxHp = Math.round(stats.hp * (1 + cycle * CF.bossScalePerCycle));
     }
 
+    rig.baseScale = stats.scale;   // the animator restores this on every clip change
     rig.g.scale.setScalar(stats.scale);
     rig.g.position.set(x, 0, z);
     scene.add(rig.g);
@@ -587,11 +553,16 @@
     burst(z.x, 1.2, z.z, P.blood, 3);
     UI.spawnFloat(z.x, z.top, z.z, Math.round(dmg * 10) / 10, P.uiText);
     AUD.playHit();
+    if (z.hp > 0 && (z.hurtVoiceT || 0) <= T) {
+      z.hurtVoiceT = T + 0.45;
+      zvoice(z, 'hurt');
+    }
 
     if (z.hp <= 0) {
       if (z.id === 'bloater') {
         // Bloater swells for 0.5s with red warning circle before exploding
         z.swelling = true;
+        AUD.playSwell();
         z.swellT = z.def.stats.explodeDelay;
         addHazard(z.x, z.z, z.def.stats.explodeRadius, z.def.stats.explodeDelay, 'slam', z.dmg, 10);
       } else {
@@ -603,9 +574,18 @@
   function killZombie(z) {
     if (z.dead) return;
     z.dead = true;
-    scene.remove(z.rig.g, z.bg, z.fg);
+    scene.remove(z.bg, z.fg);
     const idx = zombies.indexOf(z);
     if (idx !== -1) zombies.splice(idx, 1);
+    // Bloaters burst into nothing; everyone else collapses with their own death clip
+    if (z.id === 'bloater') {
+      scene.remove(z.rig.g);
+    } else {
+      z.deadT = z.isBoss ? 1.6 : 0.9;
+      z.rig.g.position.y = 0;
+      RIG.setFlash(z.rig, false);
+      dying.push(z);
+    }
 
     kills++;
     combo = comboT > 0 ? Math.min(5, combo + 1) : 1;
@@ -618,6 +598,7 @@
     burst(z.x, 1.1, z.z, P.blood, 8);
     burst(z.x, 1.1, z.z, P.walker, 5);
     AUD.playKill();
+    if (z.id !== 'bloater') zvoice(z, 'death');
 
     if (z.id === 'brute' || z.id === 'bloater' || z.isBoss) {
       hitstop = CF.hitstopDuration;
@@ -687,41 +668,57 @@
     return q;
   }
 
-  function pickHotspot(localRound) {
+  function pickHotspot() {
     if (!currentMap || !currentMap.hotspots.length) return { x: pp.x + 14, z: pp.z };
-    const isBoss = (localRound === CF.roundsPerMap);
-    const unlocked = getUnlockedSections(localRound);
-
-    let pool = currentMap.hotspots.filter(h => isBoss ? h.section === 3 : h.section <= unlocked);
-    if (!pool.length) pool = currentMap.hotspots;
+    const pool = currentMap.hotspots;
 
     const far = pool.filter(h => Math.hypot(h.x - pp.x, h.z - pp.z) >= CF.riseMinDistFromPlayer);
     return pick(far.length ? far : pool);
   }
 
-  /* ── Upgrades (Boss Kill Only — Pistol-Only) ─────────────────────── */
+  /* ── Boss Rewards ────────────────────────────────────────────────── */
+  // Guaranteed reward for every boss: score bonus, +BOSS_MAXHP_BONUS max HP, full heal, plus 1 of 3 upgrades.
+  const BOSS_SCORE_BONUS = 1000;   // x map number
+  const BOSS_MAXHP_BONUS = 20;
+
   const UPGRADES = [
-    { title: 'RAPID FIRE',    desc: '+25% pistol fire rate',           rare: false, apply: () => { S.rate *= 1.25; } },
-    { title: 'HEAVY ROUNDS',  desc: '+40% pistol bullet damage',       rare: false, apply: () => { S.dmg *= 1.40; } },
-    { title: 'VITALITY',      desc: '+30 max HP and full heal',        rare: false, apply: () => { S.maxHp += 30; hp = S.maxHp; } },
-    { title: 'COMBAT BOOTS',  desc: '+15% movement speed',             rare: false, apply: () => { S.speed *= 1.15; } },
-    { title: 'PICKUP MAGNET', desc: '2x health pickup pull range',     rare: false, apply: () => { S.magnet *= 2.0; } },
-    { title: 'PIERCING SHOT', desc: 'Bullets pierce +1 extra zombie',  rare: true,  apply: () => { S.pierce += 1; } },
-    { title: 'ADRENALINE',    desc: '-35% dash cooldown & +20% speed', rare: true,  apply: () => { S.dashCdMult *= 0.65; S.speed *= 1.2; } },
+    { id: 'rate',    title: 'RAPID FIRE',    desc: '+25% pistol fire rate',           rare: false, apply: () => { S.rate *= 1.25; } },
+    { id: 'dmg',     title: 'HEAVY ROUNDS',  desc: '+40% pistol bullet damage',       rare: false, apply: () => { S.dmg *= 1.40; } },
+    { id: 'vital',   title: 'VITALITY',      desc: '+30 max HP and full heal',        rare: false, apply: () => { S.maxHp += 30; hp = S.maxHp; } },
+    { id: 'boots',   title: 'COMBAT BOOTS',  desc: '+15% movement speed',             rare: false, apply: () => { S.speed *= 1.15; } },
+    { id: 'magnet',  title: 'PICKUP MAGNET', desc: '2x health pickup pull range',     rare: false, apply: () => { S.magnet *= 2.0; } },
+    { id: 'pierce',  title: 'PIERCING SHOT', desc: 'Bullets pierce +1 extra zombie',  rare: true,  apply: () => { S.pierce += 1; } },
+    { id: 'adren',   title: 'ADRENALINE',    desc: '-35% dash cooldown & +20% speed', rare: true,  apply: () => { S.dashCdMult *= 0.65; S.speed *= 1.2; } },
+    { id: 'twin',    title: 'TWIN SHOT',     desc: 'Fire +1 extra bullet per shot',   rare: true,  apply: () => { S.shots += 1; } },
   ];
 
   function offerBossUpgrades() {
     st = 'upgrade';
-    const commons = UPGRADES.filter(u => !u.rare).sort(() => Math.random() - 0.5);
-    const rares = UPGRADES.filter(u => u.rare).sort(() => Math.random() - 0.5);
-    // Guarantee 1 rare + 2 common options
-    offered = [commons[0], commons[1], rares[0]].sort(() => Math.random() - 0.5);
-    UI.showUpgrades(offered, takeUpgrade);
+    // Guaranteed rewards first
+    const bonus = BOSS_SCORE_BONUS * (mapIdx + 1);
+    score += bonus;
+    S.maxHp += BOSS_MAXHP_BONUS;
+    hp = S.maxHp;
+
+    // 2 common + 1 rare, preferring upgrades not yet taken
+    const fresh = u => !S.taken[u.id];
+    const shuffle = arr => arr.sort(() => Math.random() - 0.5);
+    let commons = shuffle(UPGRADES.filter(u => !u.rare && fresh(u)));
+    let rares = shuffle(UPGRADES.filter(u => u.rare && fresh(u)));
+    if (commons.length < 2) commons = commons.concat(shuffle(UPGRADES.filter(u => !u.rare && !fresh(u))));
+    if (!rares.length) rares = shuffle(UPGRADES.filter(u => u.rare));
+    offered = shuffle([commons[0], commons[1], rares[0]]);
+
+    UI.showUpgrades(offered, takeUpgrade, {
+      title: 'BOSS DEFEATED',
+      rewards: ['+' + bonus + ' SCORE', '+' + BOSS_MAXHP_BONUS + ' MAX HP', 'FULL HEAL'],
+    });
   }
 
   function takeUpgrade(idx) {
     if (st !== 'upgrade' || !offered[idx]) return;
     offered[idx].apply();
+    S.taken[offered[idx].id] = true;
     AUD.playUpgrade();
 
     // Check if player just beat Map 3 (Round 15) and hasn't entered endless yet
@@ -739,6 +736,8 @@
   /* ── Round & Game Flow ───────────────────────────────────────────── */
   function clearEntities() {
     for (const z of zombies) scene.remove(z.rig.g, z.bg, z.fg);
+    for (const z of dying) scene.remove(z.rig.g);
+    dying = [];
     for (const b of bullets) scene.remove(b.m);
     for (const p of parts) scene.remove(p.m);
     for (const s of splats) scene.remove(s.m);
@@ -762,11 +761,9 @@
     const isBoss = (localR === CF.roundsPerMap);
 
     if (isNewMap || !currentMap) {
-      loadMap(mapIdx, S.seed + mapIdx * 100 + round, localR);
+      loadMap(mapIdx, S.seed + mapIdx * 100 + round);
       UI.setMapTitle('MAP ' + (mapIdx + 1) + ' — ' + currentMap.name);
       mapTitleT = 2.6;
-    } else {
-      updateSectionDoors(localR);
     }
 
     queue = makeQueue(round);
@@ -776,11 +773,10 @@
 
     if (isBoss) {
       const bossName = REG.chars[currentMap.bossId].stats.name;
-      UI.setBanner('BOSS INCOMING — ' + bossName);
+      UI.setBanner('BOSS INCOMING', bossName + ' · CENTRE OF THE MAP', 'boss');
       AUD.playBossWarn();
     } else {
-      const secMsg = localR === 2 ? ' · SECTION 2 OPEN' : localR === 3 ? ' · SECTION 3 OPEN' : localR === 4 ? ' · FULL MAP OPEN' : '';
-      UI.setBanner('ROUND ' + round + secMsg);
+      UI.setBanner('ROUND ' + round, currentMap.name + ' · ' + queue.length + ' ZOMBIES');
       AUD.playRoundStart();
     }
 
@@ -794,6 +790,8 @@
       dmg: 1,
       speed: 1,
       pierce: 0,
+      shots: 1,
+      taken: {},
       magnet: 1,
       dashCdMult: 1,
       maxHp: CF.playerHP,
@@ -828,19 +826,22 @@
     gpxSad('game_over');
     UI.showPanel(
       'YOU DIED',
-      '<div style="display:flex;flex-direction:column;gap:8px;font-size:16px;">' +
-      '  <div>SCORE: <b style="color:#ffd75e;font-size:22px;letter-spacing:1px;">' + score + '</b></div>' +
-      '  <div style="color:#c9bfa5;">Round ' + round + ' (' + (currentMap ? currentMap.name : '') + ') &middot; Kills: ' + kills + '</div>' +
-      '  <div style="color:#e8c547;letter-spacing:1px;margin-top:2px;">BEST: ' + hi + '</div>' +
-      '</div>',
+      UI.statsHtml([
+        ['SCORE', score, 'gold', true],
+        ['BEST', hi],
+        ['KILLS', kills],
+        ['REACHED', 'ROUND ' + round + (currentMap ? ' &middot; ' + currentMap.name : ''), '', true],
+      ], isNewBest),
       'RESTART',
       startNewRun,
       'danger-theme'
     );
+    UI.showExtraButton('MAIN MENU', showTitle);
   }
 
   function showWinScreen() {
     st = 'win';
+    const isNewBest = score > hi;
     gpxScore(score);
     gpxHappy('city_cleared');
     if (score > hi) {
@@ -849,7 +850,12 @@
     }
     UI.showPanel(
       'CITY CLEARED',
-      'You survived all 3 maps!<br>Score: ' + score + ' &middot; Kills: ' + kills + '<br>Best: ' + hi,
+      '<div style="margin-bottom:10px;">You survived all 3 maps!</div>' +
+      UI.statsHtml([
+        ['SCORE', score, 'gold', true],
+        ['BEST', hi],
+        ['KILLS', kills],
+      ], isNewBest),
       'RESTART',
       startNewRun
     );
@@ -963,19 +969,24 @@
       firedThisFrame = true;
       shake = Math.max(shake, 0.05);
 
-      const angle = Math.atan2(aim.x, aim.z) + R(-w.spread, w.spread);
-      const bm = RIG.flat(0.14, 0.14, 0.55, P.muzzle, pp.x + aim.x * 1.55, 1.36, pp.z + aim.z * 1.55);
-      bm.rotation.y = angle;
-      scene.add(bm);
-      bullets.push({
-        m: bm,
-        vx: Math.sin(angle) * CF.bulletSpeed,
-        vz: Math.cos(angle) * CF.bulletSpeed,
-        life: CF.bulletLife,
-        dmg: w.damage * S.dmg,
-        pierce: S.pierce,
-        hit: [],
-      });
+      const baseAngle = Math.atan2(aim.x, aim.z);
+      for (let n = 0; n < S.shots; n++) {
+        // Extra bullets fan out symmetrically around the aim direction
+        const fan = (n - (S.shots - 1) / 2) * 0.12;
+        const angle = baseAngle + fan + R(-w.spread, w.spread);
+        const bm = RIG.flat(0.14, 0.14, 0.55, P.muzzle, pp.x + aim.x * 1.55, 1.36, pp.z + aim.z * 1.55);
+        bm.rotation.y = angle;
+        scene.add(bm);
+        bullets.push({
+          m: bm,
+          vx: Math.sin(angle) * CF.bulletSpeed,
+          vz: Math.cos(angle) * CF.bulletSpeed,
+          life: CF.bulletLife,
+          dmg: w.damage * S.dmg,
+          pierce: S.pierce,
+          hit: [],
+        });
+      }
       AUD.playShoot();
     }
 
@@ -994,19 +1005,29 @@
     spawnT -= dt;
     let risingCount = 0;
     for (let i = 0; i < zombies.length; i++) if (zombies[i].rising) risingCount++;
-    const localR = getMapLocalRound(round);
 
     if (waveWait <= 0 && queue.length && spawnT <= 0 && zombies.length < CF.maxZombies && risingCount < CF.maxSimultaneousRises) {
       spawnT = Math.max(CF.spawnRateMin, CF.spawnRateStart - round * 0.05);
       const nextId = queue.shift();
       const isBoss = (nextId === 'juggernaut' || nextId === 'spore_matron' || nextId === 'butcher');
       if (isBoss) {
-        spawnZombie(nextId, currentMap.bossStart.x, currentMap.bossStart.z, false);
+        const boss = spawnZombie(nextId, currentMap.bossStart.x, currentMap.bossStart.z, false);
+        if (boss) zvoice(boss, 'roar');
       } else {
-        const hs = pickHotspot(localR);
+        const hs = pickHotspot();
         burst(hs.x, 0.2, hs.z, P.dust, 8);
         AUD.playRise();
         spawnZombie(nextId, hs.x + R(-0.4, 0.4), hs.z + R(-0.4, 0.4), true);
+      }
+    }
+
+    // Idle groans: a random living zombie moans every so often (quieter, fewer voices)
+    groanT -= dt;
+    if (groanT <= 0) {
+      groanT = R(1.6, 3.4);
+      if (zombies.length) {
+        const gz = zombies[(Math.random() * zombies.length) | 0];
+        if (!gz.rising && !gz.swelling) zvoice(gz, 'idle');
       }
     }
 
@@ -1063,6 +1084,7 @@
         z.def.updateAnim(z, dt, false);
         if (z.riseT <= 0) {
           z.rising = false;
+          zvoice(z, z.isBoss ? 'roar' : 'rise');
           z.rig.g.rotation.x = 0;
         }
         continue;
@@ -1082,12 +1104,14 @@
       const dz = pp.z - z.z;
       const dist = Math.hypot(dx, dz) || 1;
       z.cd = Math.max(0, z.cd - dt);
+      z.attackT = Math.max(0, (z.attackT || 0) - dt);
 
       const flowVec = getFlowVec(z.x, z.z);
       const ai = z.def.updateAI(z, dt, pp, flowVec);
 
       // Handle special AI events
       if (ai.didSpit) {
+        AUD.playSpit();
         if (z.id === 'spore_matron') {
           for (let k = 0; k < 3; k++) addAcid(pp.x + R(-3.2, 3.2), pp.z + R(-3.2, 3.2), z.x, z.z);
         } else {
@@ -1095,30 +1119,32 @@
         }
       }
       if (ai.didSpawn) {
+        zvoice(z, 'roar');
         for (let k = 0; k < 4 && zombies.length < CF.maxZombies; k++) {
           const sx = z.x + R(-1.8, 1.8);
           const sz = z.z + R(-1.8, 1.8);
           const spawned = spawnZombie('walker', sx, sz, true);
           if (spawned) {
             pushOut(spawned, spawned.r);
-            const sc = worldToCell(spawned.x, spawned.z);
-            if (currentMap && currentMap.sectionGrid[sc.col][sc.row] !== 3) {
-              spawned.x = z.x;
-              spawned.z = z.z;
-            }
             spawned.rig.g.position.set(spawned.x, 0, spawned.z);
           }
         }
       }
       if (ai.didSlam) {
+        AUD.playSlam();
         addHazard(z.x, z.z, z.def.stats.slamRadius, 0.35, 'slam', z.def.stats.slamDamage, 0);
       }
       if (z.id === 'juggernaut' && ai.phaseName === 'windup' && !z.laneShown) {
         z.laneShown = true;
+        zvoice(z, 'roar');
         addChargeLane(z.x, z.z, z.chargeDirX, z.chargeDirZ, 16, 2.6, 0.9);
       }
       if (ai.phaseName !== 'windup') {
         z.laneShown = false;
+      }
+      if (z.id === 'leaper') {
+        if (ai.phaseName === 'leap' && !z.leapSnd) { z.leapSnd = true; AUD.playLeap(); zvoice(z, 'attack'); }
+        if (ai.phaseName !== 'leap') z.leapSnd = false;
       }
 
       // Surround offset for close melee zombies
@@ -1188,7 +1214,7 @@
 
       z.rig.g.position.set(z.x, 0, z.z);
       z.rig.g.rotation.y = Math.atan2(dx, dz);
-      z.def.updateAnim(z, dt, ai.moving, ai.phaseName || ai.didSpit);
+      z.def.updateAnim(z, dt, ai.moving, ai.phaseName || ai.didSpit, ai.didSpit);
 
       // Health bar update
       if (z.barT > 0) z.barT -= dt;
@@ -1210,8 +1236,10 @@
       // Melee contact damage
       if (z.cd <= 0 && dist < z.r + 0.55) {
         z.cd = 0.85;
+        z.attackT = 0.3;   // plays the lunge clip
         hurtPlayer(z.dmg);
         AUD.playZombieAttack();
+        zvoice(z, 'attack');
         if (st !== 'play') return;
       }
     }
@@ -1272,6 +1300,7 @@
       s.m.rotation.y += dt * 8;
       if (u >= 1) {
         burst(s.tx, 0.25, s.tz, P.acid, 7);
+        AUD.playAcidSplat();
         scene.remove(s.m);
         spitShots.splice(i, 1);
       }
@@ -1301,6 +1330,18 @@
       if (k.life <= 0) {
         scene.remove(k.m);
         picks.splice(i, 1);
+      }
+    }
+
+    // 8b. Death animations (corpses fall, then fade by sinking)
+    for (let i = dying.length - 1; i >= 0; i--) {
+      const z = dying[i];
+      z.deadT -= dt;
+      z.def.updateAnim(z, dt, false);
+      if (z.deadT < 0.35) z.rig.g.position.y = -(0.35 - z.deadT) * 1.4;
+      if (z.deadT <= 0) {
+        scene.remove(z.rig.g);
+        dying.splice(i, 1);
       }
     }
 
@@ -1400,7 +1441,10 @@
       mapName: currentMap ? currentMap.name : '',
       hp,
       maxHp: S.maxHp || CF.playerHP,
-      dashUnlocked: true,
+      hi,
+      foes: queue.length + zombies.length,
+      comboRatio: comboT / 2.2,
+      dashRatio: 1 - dashCd / (CF.dashCooldown * (S.dashCdMult || 1)),
       dashReady: dashCd <= 0,
       muted: AUD.isMuted(),
       bannerT,
@@ -1412,17 +1456,25 @@
   }
 
   /* ── Boot ────────────────────────────────────────────────────────── */
-  S = { rate: 1, dmg: 1, speed: 1, pierce: 0, magnet: 1, dashCdMult: 1, maxHp: CF.playerHP, seed: 1 };
+  S = { rate: 1, dmg: 1, speed: 1, pierce: 0, shots: 1, taken: {}, magnet: 1, dashCdMult: 1, maxHp: CF.playerHP, seed: 1 };
   loadMap(0, 1, 1);
 
-  UI.showPanel(
-    'DEAD HOURS',
-    '<p style="margin:0;font-size:16px;line-height:1.6;color:#c9bfa5;">Zombies crawl out of the ground. Survive 5 rounds, beat the boss, and move on to the next zone.</p>' +
-    (hi ? '<div style="margin-top:10px;color:#e8c547;letter-spacing:1.5px;font-size:15px;">BEST: ' + hi + '</div>' : ''),
-    'START',
-    startNewRun,
-    'start-theme'
-  );
+  // Home screen: its own night scene covers the canvas, so the map is never visible behind it
+  function showTitle() {
+    UI.hideOverlay();
+    if (window.TITLE) {
+      window.TITLE.show({
+        best: hi,
+        onStart: function () {
+          window.TITLE.hide();
+          startNewRun();
+        },
+      });
+    } else {
+      startNewRun();
+    }
+  }
+  showTitle();
 
   loop();
   gpxLoaded();

@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<!--
+  admin-test.html — TEMPORARY dev sandbox for DEAD HOURS. NOT part of the game.
+  Loads the real maps / zombies / bosses / animations / audio, but NOT game.js, so nothing here can
+  affect the game. Delete this file (and don't zip it) before submitting.
+  Open it through a local server (or straight from disk), e.g.  admin-test.html?map=2&spawn=bloater&n=3
+  URL params: map=1|2|3  spawn=<type>  n=<count>  rise=0|1  zoom=<number>
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>DEAD HOURS — Admin Test (temporary)</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #05080c; color: #f2e6c9; font: 12px Arial, sans-serif; overflow: hidden; }
+    #wrap { position: fixed; top: 0; right: 0; bottom: 0; left: 300px; display: flex; align-items: center; justify-content: center; }
+    body.nopanel #wrap { left: 0; }
+    #panel {
+      position: fixed; top: 0; left: 0; bottom: 0; width: 300px; overflow-y: auto; z-index: 10;
+      background: rgba(8, 12, 16, .92); border-right: 2px solid #b8572a; padding: 8px 10px 30px;
+    }
+    #panel.hidden { display: none; }
+    h1 { margin: 0 0 2px; font: 16px Impact, 'Arial Black', sans-serif; letter-spacing: 2px; color: #e07a35; }
+    .sub { color: #7d8a8f; margin-bottom: 6px; }
+    h2 { margin: 12px 0 5px; font: 12px Impact, 'Arial Black', sans-serif; letter-spacing: 2px; color: #ffd75e; border-bottom: 1px solid #2a3540; padding-bottom: 3px; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+    .grid.two { grid-template-columns: repeat(2, 1fr); }
+    .grid.four { grid-template-columns: repeat(4, 1fr); }
+    button, select, input[type=number] { font: 12px Arial, sans-serif; color: #f2e6c9; background: #1d2b33; border: 1px solid #3a4a55; padding: 5px 4px; cursor: pointer; }
+    button:hover { background: #2c4350; border-color: #e07a35; }
+    button.on { background: #b8572a; border-color: #ffd75e; }
+    button.boss { color: #ff8a7a; }
+    button.danger { background: #4a1a16; }
+    label { display: flex; align-items: center; gap: 6px; margin: 4px 0; cursor: pointer; }
+    input[type=range] { flex: 1; }
+    .row { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+    .row > * { flex: 1; }
+    #info { background: #0e141a; border: 1px solid #2a3540; padding: 6px; min-height: 58px; line-height: 1.5; font-family: Consolas, monospace; }
+    #stats { position: fixed; right: 8px; top: 8px; z-index: 10; background: rgba(8, 12, 16, .8); border: 1px solid #2a3540; padding: 6px 10px; font-family: Consolas, monospace; line-height: 1.5; pointer-events: none; }
+    #help { color: #7d8a8f; line-height: 1.55; margin-top: 8px; }
+    #help b { color: #ffd75e; }
+    #toast { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 20; background: rgba(0,0,0,.8); border: 1px solid #e07a35; padding: 6px 14px; display: none; }
+    #err { position: fixed; bottom: 0; left: 300px; right: 0; background: #4a1a16; color: #fff; z-index: 30; padding: 6px 10px; font-family: Consolas, monospace; display: none; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <div id="wrap"></div>
+
+  <div id="panel">
+    <h1>ADMIN TEST</h1>
+    <div class="sub">Temporary sandbox · not part of the game · Tab hides panel</div>
+
+    <h2>MAP</h2>
+    <div class="grid" id="maps"></div>
+    <div class="row"><button id="reroll">Re-roll decoration</button><button id="toStart">Player to start</button><button id="toCentre">To centre</button></div>
+
+    <h2>SPAWN</h2>
+    <div class="grid" id="types"></div>
+    <div class="row">
+      <span style="flex:0 0 auto">Count</span><input type="number" id="count" value="3" min="1" max="40">
+      <select id="where">
+        <option value="front">in front of player</option>
+        <option value="center">map centre</option>
+        <option value="hotspot">random hotspot</option>
+        <option value="ring">ring around player</option>
+      </select>
+    </div>
+    <label><input type="checkbox" id="rise" checked> Rise out of the ground</label>
+    <div class="grid two">
+      <button id="killAll">Kill all (animated)</button>
+      <button id="clearAll" class="danger">Clear instantly</button>
+    </div>
+
+    <h2>CONTROL</h2>
+    <label><input type="checkbox" id="freeze"> Freeze AI (stand still)</label>
+    <label><input type="checkbox" id="groans" checked> Ambient groans</label>
+    <label><input type="checkbox" id="followSel"> Camera follows selected</label>
+    <div class="row"><span style="flex:0 0 74px">Time scale</span><input type="range" id="tscale" min="0" max="2" step="0.05" value="1"><span id="tsv" style="flex:0 0 34px">1.0x</span></div>
+    <div class="row"><span style="flex:0 0 74px">Zoom</span><input type="range" id="zoom" min="0.6" max="4" step="0.1" value="1"><span id="zv" style="flex:0 0 34px">1.0x</span></div>
+    <div class="row"><span style="flex:0 0 74px">Bullet dmg</span><input type="number" id="dmg" value="1" min="1" max="999"></div>
+    <div class="grid two"><button id="pause">Pause (P)</button><button id="step">Step 1 frame</button></div>
+
+    <h2>SELECTED ZOMBIE</h2>
+    <div id="info">Ctrl + click a zombie to select it.</div>
+    <div class="grid" id="clips"></div>
+    <div class="grid two" style="margin-top:4px">
+      <button id="unlock">Unlock (resume AI)</button>
+      <button id="killSel">Kill selected</button>
+    </div>
+
+    <h2>SOUND TEST</h2>
+    <div class="row"><select id="vtype"></select></div>
+    <div class="grid" id="vevents"></div>
+    <div class="grid" id="sfx" style="margin-top:4px"></div>
+
+    <div id="help">
+      <b>WASD</b> move · <b>mouse</b> aim · <b>click</b> shoot<br>
+      <b>Shift+click</b> spawn armed type at cursor<br>
+      <b>Ctrl+click</b> select nearest zombie<br>
+      <b>1-9</b> spawn that type at cursor<br>
+      <b>P</b> pause · <b>Tab</b> hide panel<br>
+      Zombies never hurt the player here; hits are only counted.
+      Hazards (acid pools, slam damage) are drawn as rings only.
+    </div>
+  </div>
+
+  <div id="stats"></div>
+  <div id="toast"></div>
+  <div id="err"></div>
+
+  <script src="three.min.js"></script>
+  <script src="palette.js"></script>
+  <script src="core/registry.js"></script>
+  <script src="core/rig.js"></script>
+  <script src="core/animator.js"></script>
+  <script src="core/map-builder.js"></script>
+  <script src="core/renderer.js"></script>
+  <script src="core/audio.js"></script>
+  <script src="characters/player.js"></script>
+  <script src="characters/zombie-walker.js"></script>
+  <script src="characters/zombie-runner.js"></script>
+  <script src="characters/zombie-brute.js"></script>
+  <script src="characters/zombie-spitter.js"></script>
+  <script src="characters/zombie-bloater.js"></script>
+  <script src="characters/zombie-leaper.js"></script>
+  <script src="characters/boss-juggernaut.js"></script>
+  <script src="characters/boss-spore-matron.js"></script>
+  <script src="characters/boss-butcher.js"></script>
+  <script src="maps/map1-dead-street.js"></script>
+  <script src="maps/map2-quarantine-hospital.js"></script>
+  <script src="maps/map3-rust-factory.js"></script>
+
+  <script>
+  (function () {
+    'use strict';
+
+    // Surface any script error on screen instead of failing silently
+    const errEl = document.getElementById('err');
+    window.addEventListener('error', function (e) {
+      errEl.style.display = 'block';
+      errEl.textContent = 'ERROR: ' + e.message + '  (' + (e.filename || '').split('/').pop() + ':' + e.lineno + ')';
+    });
+
+    const P = window.PALETTE, CF = window.CONFIG, REG = window.REGISTRY, REN = window.RENDERER,
+          AUD = window.AUDIO, RIG = window.RIG, MB = window.MAP_BUILDER;
+    const scene = REN.scene, cam = REN.cam;
+    const $ = id => document.getElementById(id);
+    const R = (a, b) => a + Math.random() * (b - a);
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const params = new URLSearchParams(location.search);
+
+    const TYPES = ['walker', 'runner', 'brute', 'spitter', 'bloater', 'leaper', 'juggernaut', 'spore_matron', 'butcher'];
+    const BOSSES = ['juggernaut', 'spore_matron', 'butcher'];
+    const MAP_IDS = ['map1', 'map2', 'map3'];
+
+    /* ── state ─────────────────────────────────────────────────────── */
+    let currentMap = null, mapIdx = 0, seed = 101;
+    let zombies = [], dying = [], bullets = [], rings = [];
+    let paused = false, stepOnce = false, tscale = 1;
+    let armedType = 'walker', selected = null, hitsTaken = 0, kills = 0, groanT = 2, T = 0, fireCd = 0, mfT = 0;
+    const pp = { x: 0, z: 0 }, aim = { x: 0, z: -1 }, cursor = { x: 0, z: 0 };
+    const keys = {};
+    let mouseDown = false;
+
+    /* ── canvas sizing: fit the 16:9 view into the area right of the panel ── */
+    function fitCanvas() {
+      const w = $('wrap').clientWidth, h = $('wrap').clientHeight;
+      const s = Math.min(w / 16, h / 9);
+      REN.canvas.style.width = (s * 16) + 'px';
+      REN.canvas.style.height = (s * 9) + 'px';
+    }
+    window.addEventListener('resize', fitCanvas);   // registered after renderer.js, so it wins
+    fitCanvas();
+
+    /* ── player ────────────────────────────────────────────────────── */
+    const playerEnt = REG.chars.player.build();
+    scene.add(playerEnt.rig.g);
+
+    /* ── map loading ───────────────────────────────────────────────── */
+    function disposeMap(map) {
+      map.group.traverse(function (o) {
+        if (o.geometry && o.geometry.type === 'PlaneGeometry') o.geometry.dispose();
+        if (o.material && o.material.map) { o.material.map.dispose(); o.material.dispose(); }
+      });
+    }
+
+    function loadMap(idx, newSeed) {
+      if (currentMap) { scene.remove(currentMap.group); disposeMap(currentMap); }
+      mapIdx = idx; seed = newSeed;
+      currentMap = MB.buildMap(REG.maps[MAP_IDS[idx]], seed);
+      scene.add(currentMap.group);
+      REN.applyMapLighting(currentMap.lighting);
+      clearAll(true);
+      // Start near the map centre so the camera is never clamped against a wall and spawns land in view
+      pp.x = 0; pp.z = 9; pushOut(pp, 0.45);
+      document.querySelectorAll('#maps button').forEach((b, i) => b.classList.toggle('on', i === idx));
+      toast('Map ' + (idx + 1) + ' — ' + currentMap.name);
+    }
+
+    /* ── collision (same idea as game.js) ──────────────────────────── */
+    function pushOut(pos, r) {
+      const hw = currentMap.width / 2, hd = currentMap.depth / 2;
+      pos.x = clamp(pos.x, -hw + r, hw - r);
+      pos.z = clamp(pos.z, -hd + r, hd - r);
+      const cols = currentMap.colliders;
+      for (let i = 0; i < cols.length; i++) {
+        const b = cols[i];
+        if (b.open) continue;
+        const cx = clamp(pos.x, b.x - b.hw, b.x + b.hw), cz = clamp(pos.z, b.z - b.hd, b.z + b.hd);
+        const dx = pos.x - cx, dz = pos.z - cz, d = Math.hypot(dx, dz);
+        if (d < r) {
+          if (d < 1e-4) pos.x += r;
+          else { pos.x += (dx / d) * (r - d); pos.z += (dz / d) * (r - d); }
+        }
+      }
+    }
+    function pointHitsWall(px, pz) {
+      if (Math.abs(px) > currentMap.width / 2 || Math.abs(pz) > currentMap.depth / 2) return true;
+      const cols = currentMap.colliders;
+      for (let i = 0; i < cols.length; i++) {
+        const b = cols[i];
+        if (!b.open && Math.abs(px - b.x) < b.hw && Math.abs(pz - b.z) < b.hd) return true;
+      }
+      return false;
+    }
+
+    /* ── effects: simple expanding ring ────────────────────────────── */
+    const ringGeo = new THREE.CircleGeometry(1, 28);
+    function addRing(x, z, r, color, dur, onDone) {
+      const mat = new THREE.MeshBasicMaterial({ color: color, transparent: true, opacity: 0.5, depthWrite: false });
+      const m = new THREE.Mesh(ringGeo, mat);
+      m.rotation.x = -Math.PI / 2; m.position.set(x, 0.07, z); m.scale.setScalar(0.1);
+      scene.add(m);
+      rings.push({ m, mat, r, dur, t: 0, onDone });
+    }
+
+    /* ── zombies ───────────────────────────────────────────────────── */
+    function spawnZombie(id, x, z, rising) {
+      const def = REG.chars[id];
+      if (!def) return null;
+      const st = def.stats, built = def.build(), rig = built.rig;
+      rig.baseScale = st.scale;
+      rig.g.scale.setScalar(st.scale);
+      rig.g.position.set(x, 0, z);
+      scene.add(rig.g);
+      const z0 = {
+        id, def, rig, anim: built.anim, isBoss: BOSSES.indexOf(id) !== -1, x, z,
+        hp: st.hp, maxHp: st.hp, sp: st.speed, dmg: st.dmg, sc: st.scale, r: st.radius,
+        cd: 0, hitFlash: 0, attackT: 0, rising: !!rising, riseT: rising ? 1.2 : 0,
+        swelling: false, swellT: 0, dead: false, locked: null, hurtVoiceT: 0,
+      };
+      zombies.push(z0);
+      if (rising) AUD.playRise();
+      return z0;
+    }
+
+    function removeZombieNow(z) {
+      scene.remove(z.rig.g);
+      const i = zombies.indexOf(z); if (i !== -1) zombies.splice(i, 1);
+      if (selected === z) select(null);
+    }
+
+    function killZombie(z) {
+      if (z.dead) return;
+      z.dead = true;
+      kills++;
+      const i = zombies.indexOf(z); if (i !== -1) zombies.splice(i, 1);
+      if (selected === z) select(null);
+      AUD.playKill();
+      if (z.id === 'bloater') { scene.remove(z.rig.g); return; }
+      zvoice(z, 'death');
+      z.deadT = z.isBoss ? 1.6 : 0.9;
+      RIG.setFlash(z.rig, false);
+      dying.push(z);
+    }
+
+    function damageZombie(z, dmg) {
+      if (z.dead || z.swelling) return;
+      z.hp -= dmg;
+      z.hitFlash = 0.08;
+      RIG.setFlash(z.rig, true);
+      AUD.playHit();
+      if (z.hp > 0 && z.hurtVoiceT <= T) { z.hurtVoiceT = T + 0.45; zvoice(z, 'hurt'); }
+      if (z.hp <= 0) {
+        if (z.id === 'bloater') {
+          z.swelling = true; z.swellT = z.def.stats.explodeDelay; AUD.playSwell();
+          addRing(z.x, z.z, z.def.stats.explodeRadius, P.danger, z.def.stats.explodeDelay);
+        } else killZombie(z);
+      }
+    }
+
+    function zvoice(z, ev) { AUD.zombie(z.id, ev, Math.hypot(z.x - pp.x, z.z - pp.z), z.x - pp.x); }
+
+    function clearAll(silent) {
+      for (const z of zombies) scene.remove(z.rig.g);
+      for (const z of dying) scene.remove(z.rig.g);
+      for (const b of bullets) scene.remove(b.m);
+      for (const r of rings) { scene.remove(r.m); r.mat.dispose(); }
+      zombies = []; dying = []; bullets = []; rings = []; select(null);
+      if (!silent) toast('Cleared');
+    }
+
+    function spawnGroup(id) {
+      armedType = id;
+      document.querySelectorAll('#types button').forEach(b => b.classList.toggle('on', b.dataset.id === id));
+      const n = clamp(parseInt($('count').value, 10) || 1, 1, 40);
+      const where = $('where').value, rising = $('rise').checked;
+      let last = null;
+      for (let i = 0; i < n; i++) {
+        let x, zz;
+        if (where === 'center') { x = R(-2, 2) * (n > 1 ? 1 : 0); zz = R(-2, 2) * (n > 1 ? 1 : 0); }
+        else if (where === 'hotspot' && currentMap.hotspots.length) {
+          const h = currentMap.hotspots[(Math.random() * currentMap.hotspots.length) | 0]; x = h.x + R(-0.4, 0.4); zz = h.z + R(-0.4, 0.4);
+        } else if (where === 'ring') {
+          const a = (i / n) * Math.PI * 2 + R(-0.2, 0.2), d = R(8, 13); x = pp.x + Math.cos(a) * d; zz = pp.z + Math.sin(a) * d;
+        } else { x = pp.x + aim.x * 6 + R(-3, 3) * (n > 1 ? 1 : 0); zz = pp.z + aim.z * 6 + R(-3, 3) * (n > 1 ? 1 : 0); }
+        const p = { x, z: zz }; pushOut(p, 0.8);
+        last = spawnZombie(id, p.x, p.z, rising);
+        if (last && BOSSES.indexOf(id) !== -1) zvoice(last, 'roar');
+      }
+      if (last && n === 1) select(last);
+    }
+
+    /* ── selection / clip inspector ────────────────────────────────── */
+    const marker = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.05, 32), new THREE.MeshBasicMaterial({ color: 0xffd75e, transparent: true, opacity: 0.9, depthTest: false }));
+    marker.rotation.x = -Math.PI / 2; marker.visible = false; marker.renderOrder = 20; scene.add(marker);
+
+    function select(z) {
+      selected = z;
+      marker.visible = !!z;
+      const box = $('clips'); box.innerHTML = '';
+      if (!z) { $('info').textContent = 'Ctrl + click a zombie to select it.'; return; }
+      Object.keys(z.anim.clips).forEach(function (name) {
+        const b = document.createElement('button');
+        b.textContent = name; b.dataset.clip = name;
+        b.onclick = function () { z.locked = name; z.anim.forcePlay(name); refreshClipButtons(); };
+        box.appendChild(b);
+      });
+      refreshClipButtons();
+    }
+    function refreshClipButtons() {
+      document.querySelectorAll('#clips button').forEach(b => b.classList.toggle('on', selected && selected.locked === b.dataset.clip));
+    }
+
+    /* ── input ─────────────────────────────────────────────────────── */
+    const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3();
+    function mouseToGround(e) {
+      const r = REN.canvas.getBoundingClientRect();
+      const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      ray.setFromCamera(ndc, cam);
+      if (ray.ray.intersectPlane(plane, hit)) { cursor.x = hit.x; cursor.z = hit.z; }
+    }
+    const onPanel = e => !!e.target.closest('#panel');
+
+    window.addEventListener('mousemove', e => { if (!onPanel(e)) mouseToGround(e); });
+    REN.canvas.addEventListener('contextmenu', e => e.preventDefault());
+    window.addEventListener('mousedown', function (e) {
+      if (onPanel(e)) return;
+      AUD.init();
+      mouseToGround(e);
+      if (e.shiftKey) {                     // spawn armed type at cursor
+        const p = { x: cursor.x, z: cursor.z }; pushOut(p, 0.8);
+        const z = spawnZombie(armedType, p.x, p.z, $('rise').checked); if (z) select(z);
+        return;
+      }
+      if (e.ctrlKey) {                      // select nearest
+        let best = null, bd = 3;
+        for (const z of zombies) { const d = Math.hypot(z.x - cursor.x, z.z - cursor.z) - z.r; if (d < bd) { bd = d; best = z; } }
+        select(best); return;
+      }
+      mouseDown = true;
+    });
+    window.addEventListener('mouseup', () => { mouseDown = false; });
+    window.addEventListener('keydown', function (e) {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      keys[e.code] = true;
+      if (e.code === 'Tab') {
+        e.preventDefault();
+        $('panel').classList.toggle('hidden');
+        document.body.classList.toggle('nopanel', $('panel').classList.contains('hidden'));
+        fitCanvas();
+      }
+      if (e.code === 'KeyP') togglePause();
+      if (/^Digit[1-9]$/.test(e.code)) {
+        const id = TYPES[+e.code.slice(5) - 1]; AUD.init();
+        const p = { x: cursor.x, z: cursor.z }; pushOut(p, 0.8);
+        const z = spawnZombie(id, p.x, p.z, $('rise').checked); if (z) select(z);
+      }
+    });
+    window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+    /* ── bullets ───────────────────────────────────────────────────── */
+    function shoot() {
+      AUD.playShoot(); mfT = 0.05;
+      const m = RIG.flat(0.14, 0.14, 0.55, P.muzzle, pp.x + aim.x * 1.55, 1.36, pp.z + aim.z * 1.55);
+      m.rotation.y = Math.atan2(aim.x, aim.z);
+      scene.add(m);
+      bullets.push({ m, vx: aim.x * CF.bulletSpeed, vz: aim.z * CF.bulletSpeed, life: CF.bulletLife });
+    }
+
+    /* ── main update ───────────────────────────────────────────────── */
+    function update(dt) {
+      T += dt;
+      // player
+      const mx = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0), mz = (keys.KeyS ? 1 : 0) - (keys.KeyW ? 1 : 0);
+      const ml = Math.hypot(mx, mz);
+      if (ml > 0) { pp.x += (mx / ml) * CF.playerSpeed * dt; pp.z += (mz / ml) * CF.playerSpeed * dt; }
+      pushOut(pp, 0.45);
+      const ax = cursor.x - pp.x, az = cursor.z - pp.z, al = Math.hypot(ax, az);
+      if (al > 0.3) { aim.x = ax / al; aim.z = az / al; }
+      playerEnt.rig.g.position.set(pp.x, 0, pp.z);
+      playerEnt.rig.g.rotation.y = Math.atan2(aim.x, aim.z);
+      fireCd = Math.max(0, fireCd - dt); mfT = Math.max(0, mfT - dt);
+      playerEnt.muzzleFlash.visible = mfT > 0;
+      let fired = false;
+      if (mouseDown && fireCd <= 0) { fireCd = 0.2; shoot(); fired = true; }
+      REG.chars.player.updateAnim(playerEnt, dt, ml > 0, fired, false);
+
+      // bullets
+      for (let i = bullets.length - 1; i >= 0; i--) {
+        const b = bullets[i], bp = b.m.position;
+        b.life -= dt;
+        let dead = b.life <= 0;
+        const steps = Math.max(1, Math.ceil(Math.hypot(b.vx, b.vz) * dt / 0.4)), sdt = dt / steps;
+        for (let n = 0; n < steps && !dead; n++) {
+          bp.x += b.vx * sdt; bp.z += b.vz * sdt;
+          if (pointHitsWall(bp.x, bp.z)) { dead = true; break; }
+          for (let k = zombies.length - 1; k >= 0; k--) {
+            const z = zombies[k];
+            if (z.dead || z.rising) continue;
+            if (Math.hypot(z.x - bp.x, z.z - bp.z) < z.r + 0.25) { damageZombie(z, parseFloat($('dmg').value) || 1); dead = true; break; }
+          }
+        }
+        if (dead) { scene.remove(b.m); bullets.splice(i, 1); }
+      }
+
+      // ambient groans
+      groanT -= dt;
+      if (groanT <= 0) {
+        groanT = R(1.6, 3.4);
+        if ($('groans').checked && zombies.length) {
+          const g = zombies[(Math.random() * zombies.length) | 0];
+          if (!g.rising && !g.swelling && !g.locked) zvoice(g, 'idle');
+        }
+      }
+
+      // zombies
+      const frozen = $('freeze').checked;
+      for (const z of zombies.slice()) {
+        if (z.hitFlash > 0) { z.hitFlash -= dt; if (z.hitFlash <= 0) RIG.setFlash(z.rig, false); }
+        z.cd = Math.max(0, z.cd - dt); z.attackT = Math.max(0, z.attackT - dt);
+
+        if (z.locked) {                                  // clip inspector: play one clip, no AI
+          z.rig.g.position.set(z.x, 0, z.z);
+          z.anim.play(z.locked); z.anim.update(dt);
+          continue;
+        }
+        if (z.rising) {
+          z.riseT -= dt; z.def.updateAnim(z, dt, false);
+          if (z.riseT <= 0) { z.rising = false; z.rig.g.rotation.x = 0; zvoice(z, z.isBoss ? 'roar' : 'rise'); }
+          continue;
+        }
+        if (z.swelling) {
+          z.swellT -= dt; z.def.updateAnim(z, dt, false);
+          if (z.swellT <= 0) {
+            AUD.playExplosion(); addRing(z.x, z.z, z.def.stats.explodeRadius, P.burntOrange, 0.35);
+            if (Math.hypot(pp.x - z.x, pp.z - z.z) < z.def.stats.explodeRadius) hitsTaken++;
+            killZombie(z);
+          }
+          continue;
+        }
+
+        const dx = pp.x - z.x, dz = pp.z - z.z, dist = Math.hypot(dx, dz) || 1;
+        let ai;
+        if (frozen) ai = { ux: 0, uz: 0, speed: 0, moving: false };
+        else ai = z.def.updateAI(z, dt, pp, null);
+
+        if (ai.didSpit) {
+          AUD.playSpit();
+          const n = z.id === 'spore_matron' ? 3 : 1;
+          for (let k = 0; k < n; k++) {
+            const tx = pp.x + (n > 1 ? R(-3.2, 3.2) : 0), tz = pp.z + (n > 1 ? R(-3.2, 3.2) : 0);
+            addRing(tx, tz, 1.75, P.acid, 0.65, () => AUD.playAcidSplat());
+          }
+        }
+        if (ai.didSpawn) {
+          zvoice(z, 'roar');
+          for (let k = 0; k < 4 && zombies.length < 60; k++) {
+            const p = { x: z.x + R(-1.8, 1.8), z: z.z + R(-1.8, 1.8) }; pushOut(p, 0.5);
+            spawnZombie('walker', p.x, p.z, true);
+          }
+        }
+        if (ai.didSlam) { AUD.playSlam(); addRing(z.x, z.z, z.def.stats.slamRadius, P.burntOrange, 0.35); }
+        if (z.id === 'juggernaut' && ai.phaseName === 'windup' && !z.laneShown) { z.laneShown = true; zvoice(z, 'roar'); }
+        if (ai.phaseName !== 'windup') z.laneShown = false;
+        if (z.id === 'leaper') {
+          if (ai.phaseName === 'leap' && !z.leapSnd) { z.leapSnd = true; AUD.playLeap(); zvoice(z, 'attack'); }
+          if (ai.phaseName !== 'leap') z.leapSnd = false;
+        }
+
+        const ox = z.x, oz = z.z;
+        if (ai.moving) { z.x += ai.ux * ai.speed * dt; z.z += ai.uz * ai.speed * dt; }
+        pushOut(z, z.r);
+        if (z.id === 'juggernaut' && ai.phaseName === 'charge' && Math.hypot(z.x - ox, z.z - oz) < ai.speed * dt * 0.25) {
+          z.phase = 3; z.phaseT = z.def.stats.stunTime; AUD.playExplosion();   // wall crash -> stun
+        }
+
+        z.rig.g.position.set(z.x, 0, z.z);
+        z.rig.g.rotation.y = Math.atan2(dx, dz);
+        z.def.updateAnim(z, dt, ai.moving, ai.phaseName || ai.didSpit, ai.didSpit);
+
+        if (z.cd <= 0 && dist < z.r + 0.55 && !frozen) {          // melee: animation + sound only
+          z.cd = 0.85; z.attackT = 0.3; hitsTaken++;
+          AUD.playHurt(); AUD.playZombieAttack(); zvoice(z, 'attack');
+        }
+      }
+
+      // dying corpses
+      for (let i = dying.length - 1; i >= 0; i--) {
+        const z = dying[i];
+        z.deadT -= dt; z.def.updateAnim(z, dt, false);
+        if (z.deadT < 0.35) z.rig.g.position.y = -(0.35 - z.deadT) * 1.4;
+        if (z.deadT <= 0) { scene.remove(z.rig.g); dying.splice(i, 1); }
+      }
+
+      // rings
+      for (let i = rings.length - 1; i >= 0; i--) {
+        const r = rings[i];
+        r.t += dt;
+        const u = Math.min(1, r.t / r.dur);
+        r.m.scale.setScalar(Math.max(0.1, r.r * (0.4 + 0.6 * u)));
+        r.mat.opacity = 0.55 * (1 - u * 0.6);
+        if (r.t >= r.dur + 0.4) { scene.remove(r.m); r.mat.dispose(); rings.splice(i, 1); if (r.onDone) r.onDone(); }
+      }
+
+      // map lights
+      for (const dl of currentMap.dynamicLights) {
+        if (dl.flicker) dl.light.intensity = dl.baseIntensity * (Math.sin(T * 24 + dl.phase) > -0.6 ? 1 : 0.25);
+        else if (dl.pulse) dl.light.intensity = dl.baseIntensity * (0.8 + 0.35 * Math.sin(T * 5 + dl.phase));
+      }
+    }
+
+    /* ── loop ──────────────────────────────────────────────────────── */
+    const clock = new THREE.Clock();
+    let infoT = 0;
+    function loop() {
+      requestAnimationFrame(loop);
+      const raw = Math.min(0.05, clock.getDelta());
+      let dt = raw * tscale;
+      if (paused) { dt = 0; if (stepOnce) { dt = 1 / 60; stepOnce = false; } }
+      if (dt > 0) update(dt);
+
+      let tx = pp.x, tz = pp.z;
+      if (selected && $('followSel').checked) { tx = selected.x; tz = selected.z; }
+      if (selected) { marker.position.set(selected.x, 0.08, selected.z); marker.scale.setScalar(selected.r * 1.3 + 0.3); }
+      REN.updateCamera(tx, tz, currentMap.width, currentMap.depth, 0, pp.x, pp.z, aim.x, aim.z);
+
+      infoT -= raw;
+      if (infoT <= 0) { infoT = 0.15; refreshInfo(); }
+      REN.render();
+    }
+
+    function refreshInfo() {
+      const alive = zombies.length;
+      $('stats').textContent = 'zombies ' + alive + '  ·  kills ' + kills + '  ·  hits taken ' + hitsTaken + (paused ? '  ·  PAUSED' : '');
+      if (selected) {
+        const z = selected, c = z.anim._current;
+        $('info').textContent =
+          z.id.toUpperCase() + '  hp ' + Math.max(0, z.hp).toFixed(0) + '/' + z.maxHp + '\n' +
+          'clip: ' + (c ? c.name : '-') + (z.locked ? '  [LOCKED]' : '') + '\n' +
+          'phase: ' + (z.rising ? 'rising' : z.swelling ? 'swelling' : (z.phase !== undefined ? z.phase : '-')) + '\n' +
+          'pos ' + z.x.toFixed(1) + ', ' + z.z.toFixed(1) + '   speed ' + z.sp;
+        $('info').style.whiteSpace = 'pre';
+      }
+    }
+
+    /* ── UI wiring ─────────────────────────────────────────────────── */
+    function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => { t.style.display = 'none'; }, 1600); }
+    function togglePause() { paused = !paused; $('pause').classList.toggle('on', paused); }
+
+    MAP_IDS.forEach(function (id, i) {
+      const b = document.createElement('button'); b.textContent = (i + 1) + '. ' + REG.maps[id].name.split(' ').pop();
+      b.title = REG.maps[id].name; b.onclick = () => { AUD.init(); loadMap(i, seed); }; $('maps').appendChild(b);
+    });
+    TYPES.forEach(function (id, i) {
+      const b = document.createElement('button'); b.textContent = (i + 1) + ' ' + id.replace('_', ' '); b.dataset.id = id;
+      if (BOSSES.indexOf(id) !== -1) b.classList.add('boss');
+      b.onclick = () => { AUD.init(); spawnGroup(id); }; $('types').appendChild(b);
+    });
+    TYPES.forEach(id => { const o = document.createElement('option'); o.value = id; o.textContent = id.replace('_', ' '); $('vtype').appendChild(o); });
+    ['idle', 'rise', 'attack', 'hurt', 'death', 'roar'].forEach(function (ev) {
+      const b = document.createElement('button'); b.textContent = ev;
+      b.onclick = () => { AUD.init(); AUD.zombie($('vtype').value, ev); }; $('vevents').appendChild(b);
+    });
+    [['gun', 'playShoot'], ['hit', 'playHit'], ['kill', 'playKill'], ['hurt', 'playHurt'], ['bite', 'playZombieAttack'], ['dash', 'playDash'],
+     ['boom', 'playExplosion'], ['slam', 'playSlam'], ['spit', 'playSpit'], ['splat', 'playAcidSplat'], ['swell', 'playSwell'], ['leap', 'playLeap'],
+     ['rise', 'playRise'], ['boss', 'playBossWarn'], ['pickup', 'playPickup'], ['over', 'playGameOver']].forEach(function (p) {
+      const b = document.createElement('button'); b.textContent = p[0]; b.onclick = () => { AUD.init(); AUD[p[1]](); }; $('sfx').appendChild(b);
+    });
+
+    $('reroll').onclick = () => loadMap(mapIdx, (Math.random() * 1e6) | 0);
+    $('toStart').onclick = () => { pp.x = currentMap.playerStart.x; pp.z = currentMap.playerStart.z; };
+    $('toCentre').onclick = () => { pp.x = 0; pp.z = 9; pushOut(pp, 0.45); };
+    $('killAll').onclick = () => { for (const z of zombies.slice()) { if (z.id === 'bloater') { z.hp = 0; damageZombie(z, 0); } else killZombie(z); } };
+    $('clearAll').onclick = () => clearAll();
+    $('pause').onclick = togglePause;
+    $('step').onclick = () => { paused = true; $('pause').classList.add('on'); stepOnce = true; };
+    $('unlock').onclick = () => { if (selected) { selected.locked = null; refreshClipButtons(); } };
+    $('killSel').onclick = () => { if (selected) { const z = selected; if (z.id === 'bloater') damageZombie(z, 9999); else killZombie(z); } };
+    $('tscale').oninput = e => { tscale = parseFloat(e.target.value); $('tsv').textContent = tscale.toFixed(2).replace(/0$/, '') + 'x'; };
+    $('zoom').oninput = e => { cam.zoom = parseFloat(e.target.value); cam.updateProjectionMatrix(); $('zv').textContent = cam.zoom.toFixed(1) + 'x'; };
+
+    /* ── boot (URL params make quick test links possible) ──────────── */
+    loadMap(clamp((parseInt(params.get('map'), 10) || 1) - 1, 0, 2), 101);
+    if (params.get('zoom')) { $('zoom').value = params.get('zoom'); $('zoom').oninput({ target: $('zoom') }); }
+    if (params.get('rise') === '0') $('rise').checked = false;
+    if (params.get('follow') === '1') $('followSel').checked = true;
+    if (params.get('freeze') === '1') $('freeze').checked = true;
+    if (params.get('spawn') && TYPES.indexOf(params.get('spawn')) !== -1) {
+      $('count').value = params.get('n') || 1;
+      spawnGroup(params.get('spawn'));
+    } else {
+      document.querySelector('#types button').classList.add('on');
+    }
+    loop();
+  }());
+  </script>
+</body>
+</html>

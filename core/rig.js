@@ -8,6 +8,7 @@
   /* ── material caches ──────────────────────────────────────────────── */
   const _toonCache = {};
   const _basicCache = {};
+  const _lambertCache = {};
   const _olMat = new THREE.MeshBasicMaterial({ color: 0x0e141a, side: THREE.BackSide });
   const _flashMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const _geoCache = {};
@@ -49,6 +50,8 @@
     const geo = boxGeo(w, h, d);
     const mesh = new THREE.Mesh(geo, toonMat(c));
     mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
     if (outline) {
       const ol = new THREE.Mesh(geo, _olMat);
       ol.scale.setScalar(1.12);
@@ -64,6 +67,19 @@
   function flat(w, h, d, c, x, y, z) {
     const mesh = new THREE.Mesh(boxGeo(w, h, d), basicMat(c));
     mesh.position.set(x, y, z);
+    return mesh;
+  }
+
+  /**
+   * decal(w,d, colorHex, x,z [,y=0.015])
+   * Thin lit slab lying on the floor. Unlike flat() it receives sun shadows,
+   * so use it for big floor features (road lines, pads) that props cast onto.
+   */
+  function decal(w, d, c, x, z, y) {
+    if (!_lambertCache[c]) _lambertCache[c] = new THREE.MeshLambertMaterial({ color: c });
+    const mesh = new THREE.Mesh(boxGeo(w, 0.02, d), _lambertCache[c]);
+    mesh.position.set(x, y === undefined ? 0.015 : y, z);
+    mesh.receiveShadow = true;
     return mesh;
   }
 
@@ -162,6 +178,7 @@
   window.RIG = {
     box,
     flat,
+    decal,
     limb,
     makeChar,
     setFlash,

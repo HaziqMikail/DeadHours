@@ -36,7 +36,8 @@
     const P = window.PALETTE;
     const { makeChar, box } = window.RIG;
     const { Animator, makeWalkClip, makeIdleClip, makeHitClip, makeDeathClip,
-            makeGroundRiseClip, makeBloaterSwellClip } = window.ANIMATOR;
+            makeGroundRiseClip, makeBloaterSwellClip, makeWaddleClip, makeAttackClip } = window.ANIMATOR;
+    const { flat } = window.RIG;
 
     const rig = makeChar({
       skin:  P.bloater,
@@ -46,18 +47,29 @@
       eyes:  true,
     });
 
-    // pink-red pustule patches on torso
-    rig.g.add(box(0.50, 0.50, 0.32, P.bloaterPatch,  0.35, 1.30, 0.28));
-    rig.g.add(box(0.35, 0.35, 0.28, P.bloaterPatch, -0.40, 1.60, 0.24));
-    rig.g.add(box(0.28, 0.28, 0.20, P.bloaterPatch,  0.10, 1.00, 0.30));
+    // Pustules are children of the torso, so they stretch with the belly when it swells
+    rig.torso.add(
+      box(0.50, 0.50, 0.32, P.bloaterPatch,  0.30,  0.10, 0.28),
+      box(0.35, 0.35, 0.28, P.bloaterPatch, -0.36,  0.30, 0.24),
+      box(0.28, 0.28, 0.20, P.bloaterPatch,  0.10, -0.25, 0.30),
+      box(0.22, 0.22, 0.18, P.bloaterPatch, -0.30, -0.20, 0.28),
+      box(0.18, 0.30, 0.18, P.metal, -0.55, 0.50, 0.1),   // gas-venting valves
+      box(0.18, 0.30, 0.18, P.metal,  0.55, 0.50, 0.1)
+    );
+    // Hot red core visible through the belly; strobes during the swell
+    const core = flat(0.55, 0.55, 0.10, P.danger, 0, 0.05, 0.34);
+    core.visible = false;
+    rig.torso.add(core);
+    rig.core = core;
 
     const anim = new Animator(rig);
-    anim.addClip(makeWalkClip(0.5));     // lumbering
+    anim.addClip(makeWaddleClip(0.55));
     anim.addClip(makeIdleClip());
     anim.addClip(makeHitClip());
     anim.addClip(makeDeathClip());
     anim.addClip(makeGroundRiseClip());
     anim.addClip(makeBloaterSwellClip());
+    anim.addClip(makeAttackClip());
     anim.play('idle');
 
     return { rig, anim };
@@ -83,9 +95,24 @@
   function updateAnim(state, dt, moving) {
     const anim = state.anim;
     if (state.rising)   { anim.play('ground_rise'); anim.update(dt); return; }
-    if (state.swelling) { anim.forcePlay('swell');  anim.update(dt); return; }
-    if (state.dead)     { anim.forcePlay('death');  anim.update(dt); return; }
-    anim.play(state.hitFlash > 0 ? 'hit' : moving ? 'walk' : 'idle');
+    if (state.swelling) {
+      // Violent shaking + a strobing red core: the telegraph for the blast
+      const f = 1 - Math.max(0, state.swellT) / STATS.explodeDelay;
+      const rig = state.rig;
+      anim.play('swell');
+      anim.update(dt);
+      const k = 0.05 + 0.10 * f;
+      rig.g.position.x = state.x + (Math.random() - 0.5) * k;
+      rig.g.position.z = state.z + (Math.random() - 0.5) * k;
+      if (rig.core) {
+        rig.core.visible = Math.floor(state.swellT * 20) % 2 === 0;
+        const s2 = 0.8 + f * 1.1;
+        rig.core.scale.set(s2, s2, 1);
+      }
+      return;
+    }
+    if (state.dead)     { anim.play('death');  anim.update(dt); return; }
+    anim.play(state.attackT > 0 ? 'attack' : state.hitFlash > 0 ? 'hit' : moving ? 'walk' : 'idle');
     anim.update(dt);
   }
 

@@ -1,4 +1,4 @@
-// core/map-builder.js — Shared text-grid map builder, prop library, lighting & section controller
+// core/map-builder.js — Shared text-grid map builder, prop library & lighting
 // Depends on: palette.js, core/rig.js, core/registry.js
 // Exposes window.MAP_BUILDER
 
@@ -6,6 +6,18 @@
   'use strict';
 
   const CELL = 2; // 2x2 world units per grid cell
+
+  // Shared translucent ground materials: contact shadows under props, warm light pools under lamps
+  const _contactMat = new THREE.MeshBasicMaterial({ color: 0x05080b, transparent: true, opacity: 0.42, depthWrite: false });
+  const _poolMat = new THREE.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0.16, depthWrite: false });
+  const _discGeo = new THREE.CircleGeometry(1, 24);
+  function groundDisc(mat, r, x, z, y) {
+    const m = new THREE.Mesh(_discGeo, mat);
+    m.rotation.x = -Math.PI / 2;
+    m.scale.set(r, r, r);
+    m.position.set(x, y, z);
+    return m;
+  }
 
   function hexStr(c) {
     return '#' + (c >>> 0).toString(16).padStart(6, '0');
@@ -95,11 +107,11 @@
 
     switch (kind) {
       case 'car': {
-        const bodyCol = [P.rust, P.metal, P.deepTeal, P.burntOrange][(rnd() * 4) | 0];
+        const bodyCol = [P.carRed, P.carBlue, P.carWhite, P.burntOrange, P.rust][(rnd() * 5) | 0];
         g.add(
           box(3.2, 0.75, 1.6, bodyCol, 0, 0.62, 0),
           box(1.5, 0.55, 1.38, P.nightBlack, -0.15, 1.22, 0),
-          flat(1.2, 0.08, 1.25, P.smog, -0.15, 1.50, 0), // roof highlight
+          flat(1.3, 0.08, 1.3, P.concrete, -0.15, 1.50, 0), // roof highlight
           flat(0.2, 0.2, 0.3, P.muzzle, 1.6, 0.65, -0.5), // headlight
           flat(0.2, 0.2, 0.3, P.danger, -1.6, 0.65, 0.5)  // taillight
         );
@@ -246,9 +258,10 @@
       case 'lamp': {
         // Street / area lamp post (small footprint)
         g.add(
+          box(0.55, 0.3, 0.55, P.concrete, 0, 0.15, 0),
           box(0.25, 3.2, 0.25, P.metal, 0, 1.6, 0),
-          box(0.7, 0.18, 0.35, P.metal, 0.25, 3.15, 0),
-          flat(0.35, 0.1, 0.25, P.muzzle, 0.4, 3.04, 0)
+          box(0.9, 0.18, 0.45, P.metal, 0.3, 3.15, 0),
+          flat(0.6, 0.1, 0.34, P.muzzle, 0.45, 3.04, 0)
         );
         hw = 0.25; hd = 0.25;
         break;
@@ -258,6 +271,9 @@
         hw = 0.65; hd = 0.65;
       }
     }
+
+    // Contact shadow so the prop reads against the floor from above
+    g.add(groundDisc(_contactMat, Math.max(hw, hd) * 1.25, 0, 0, 0.012));
 
     if (rotFlag) {
       g.rotation.y = Math.PI / 2;
@@ -271,7 +287,6 @@
    * mapDef: {
    *   id, name, bossId,
    *   grid: string[],          // rows of characters
-   *   sections: string[],      // matching rows of '1','2','3' (or '#' for wall)
    *   propMap: { a:'car', b:'barrier', ... },
    *   wallColor, floorOpts,
    *   lighting: { sunColor, sunIntensity, ambientColor, ambientIntensity, fogColor, bgColor },
@@ -279,7 +294,7 @@
    *   decorate(ctx)            // optional extra non-colliding visuals
    * }
    */
-  function buildMap(mapDef, seed, unlockedSections, isBossRound) {
+  function buildMap(mapDef, seed) {
     const P = window.PALETTE;
     const { box, flat } = window.RIG;
     const rnd = makeRng(seed || 101);
@@ -291,15 +306,12 @@
 
     const group = new THREE.Group();
     const colliders = [];     // { x, z, hw, hd, isDoor, doorGroup, open }
-    const doors = [];         // { x, z, hw, hd, secA, secB, mesh, open }
-    const hotspots = [];      // { x, z, type, section, mesh }
+    const hotspots = [];      // { x, z, type, mesh }
     const navGrid = [];       // 2D array [col][row] = 0 (walkable) | 1 (blocked)
-    const sectionGrid = [];   // 2D array [col][row] = 1 | 2 | 3 | 0
     const dynamicLights = []; // extra PointLights (flickering lamps, furnace)
 
     for (let c = 0; c < cols; c++) {
       navGrid.push(new Array(rows).fill(0));
-      sectionGrid.push(new Array(rows).fill(1));
     }
 
     const cellX = c => (c + 0.5) * CELL - width / 2;
@@ -312,10 +324,12 @@
       new THREE.MeshLambertMaterial({ map: floorTex })
     );
     floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.receiveShadow = true;
     group.add(floorMesh);
 
     let playerStart = { x: 0, z: 0 };
-    let bossStart = { x: 0, z: 0 };
+    // Bosses always appear in the middle of the map
+    const bossStart = { x: 0, z: 0 };
 
     // 2. Parse grid
     const wallCol = mapDef.wallColor || P.metal;
@@ -323,15 +337,11 @@
 
     for (let r = 0; r < rows; r++) {
       const rowStr = mapDef.grid[r];
-      const secStr = mapDef.sections ? mapDef.sections[r] : null;
 
       for (let c = 0; c < cols; c++) {
         const ch = rowStr[c];
         const wx = cellX(c);
         const wz = cellZ(r);
-        const secChar = secStr ? secStr[c] : '1';
-        const secNum = (secChar >= '1' && secChar <= '3') ? +secChar : 1;
-        sectionGrid[c][r] = secNum;
 
         if (ch === '#') {
           navGrid[c][r] = 1;
@@ -342,36 +352,12 @@
           if (!isSouthEdge) {
             wMesh.add(flat(CELL + 0.04, 0.2, CELL + 0.04, wallTrim, 0, h / 2 - 0.1, 0));
           }
+          // Light cap so wall tops stand out against the dark floor
+          wMesh.add(flat(CELL * 0.98, 0.06, CELL * 0.98, P.concrete, 0, h / 2 + 0.03, 0));
           group.add(wMesh);
           colliders.push({ x: wx, z: wz, hw: CELL / 2, hd: CELL / 2, col: c, row: r });
-        } else if (ch === 'D') {
-          // Door / section connector barricade
-          // Determine which section this door gates: defaults to secNum
-          const gateSec = secNum;
-          const isOpen = isBossRound ? false : (unlockedSections >= gateSec);
-          const dMesh = new THREE.Group();
-          dMesh.position.set(wx, 0, wz);
-          // Barricade visual (yellow/orange hazard gate)
-          dMesh.add(
-            box(CELL * 0.95, 1.4, CELL * 0.45, P.rust, 0, 0.7, 0),
-            flat(CELL * 0.96, 0.22, CELL * 0.48, P.burntOrange, 0, 1.1, 0)
-          );
-          dMesh.visible = !isOpen;
-          group.add(dMesh);
-
-          const doorEntry = {
-            x: wx, z: wz, hw: CELL / 2, hd: CELL / 2,
-            col: c, row: r, gateSec, mesh: dMesh, open: isOpen
-          };
-          doors.push(doorEntry);
-          if (!isOpen) {
-            navGrid[c][r] = 1;
-            colliders.push(doorEntry);
-          }
         } else if (ch === 'P') {
           playerStart = { x: wx, z: wz };
-        } else if (ch === 'B') {
-          bossStart = { x: wx, z: wz };
         } else if (ch === 'V' || ch === 'M' || ch === 'C') {
           // Spawn hot spot (walkable!)
           const hMesh = new THREE.Group();
@@ -389,12 +375,13 @@
             hMesh.add(flat(0.22, 0.03, 1.0, P.nightBlack, 0.2, 0, 0.15));
           }
           group.add(hMesh);
-          hotspots.push({ x: wx, z: wz, type: ch, section: secNum, mesh: hMesh });
+          hotspots.push({ x: wx, z: wz, type: ch, mesh: hMesh });
         } else if (ch === 'L') {
           // Light post prop (small collider + optional PointLight)
           const prop = buildProp('lamp', false, rnd);
           prop.g.position.set(wx, 0, wz);
           group.add(prop.g);
+          group.add(groundDisc(_poolMat, 3.6, wx + 0.4, wz, 0.02));
           navGrid[c][r] = 1;
           colliders.push({ x: wx, z: wz, hw: prop.hw, hd: prop.hd, col: c, row: r });
 
@@ -445,9 +432,52 @@
 
     // 3. Map-specific extra non-colliding decoration (road stripes, puddles, etc.)
     if (mapDef.decorate) {
+      // Empty floor cells available for visual-only clutter (each cell is used at most once)
+      const free = [];
+      for (let r = 2; r < rows - 2; r++) {
+        for (let c = 1; c < cols - 1; c++) {
+          if (mapDef.grid[r][c] === '.') free.push([c, r]);
+        }
+      }
+      // spot(n, fn): call fn(x, z) for n random empty cells
+      const spot = function (n, fn) {
+        for (let i = 0; i < n && free.length; i++) {
+          const cell = free.splice((rnd() * free.length) | 0, 1)[0];
+          fn(cellX(cell[0]) + (rnd() - 0.5) * 0.8, cellZ(cell[1]) + (rnd() - 0.5) * 0.8);
+        }
+      };
+
+      // skyline(opts): low-poly buildings behind the north/west/east walls, windows facing the map.
+      //   opts = { colors[], lit, off, litChance, extra(x, z, w, d, h) }
+      const skyline = function (opts) {
+        const pickCol = () => opts.colors[(rnd() * opts.colors.length) | 0];
+        function building(x, z, w, d, h, face) {
+          group.add(box(w, h, d, pickCol(), x, h / 2, z));
+          const span = face === 'n' ? w : d;
+          for (let wy = 1.5; wy < h - 0.6; wy += 1.6) {
+            for (let o = -span / 2 + 0.9; o < span / 2 - 0.5; o += 1.8) {
+              if (rnd() > 0.7) continue;
+              const col = rnd() < (opts.litChance || 0.18) ? opts.lit : opts.off;
+              if (face === 'n') group.add(flat(0.7, 0.7, 0.05, col, x + o, wy, z + d / 2 + 0.03));
+              else if (face === 'w') group.add(flat(0.05, 0.7, 0.7, col, x + w / 2 + 0.03, wy, z + o));
+              else group.add(flat(0.05, 0.7, 0.7, col, x - w / 2 - 0.03, wy, z + o));
+            }
+          }
+          if (opts.extra) opts.extra(x, z, w, d, h);
+        }
+        for (let x = -width / 2; x < width / 2; x += 9 + rnd() * 3) {
+          building(x + 4, -depth / 2 - 5 - rnd() * 3, 7 + rnd() * 3, 5, 6 + rnd() * 6, 'n');
+        }
+        for (let z = -depth / 2; z < depth / 2; z += 10 + rnd() * 3) {
+          building(-width / 2 - 5, z + 4, 5, 8 + rnd() * 3, 5 + rnd() * 5, 'w');
+          building(width / 2 + 5, z + 4, 5, 8 + rnd() * 3, 5 + rnd() * 5, 'e');
+        }
+      };
+
       mapDef.decorate({
         group, width, depth, cols, rows, cellSize: CELL,
-        cellX, cellZ, flat, box, rnd, P
+        cellX, cellZ, flat, box, decal: window.RIG.decal, groundDisc, grid: mapDef.grid,
+        spot, skyline, rnd, P
       });
     }
 
@@ -459,10 +489,8 @@
       rows,
       cellSize: CELL,
       colliders,
-      doors,
       hotspots,
       navGrid,
-      sectionGrid,
       playerStart,
       bossStart,
       dynamicLights,

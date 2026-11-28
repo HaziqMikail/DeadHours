@@ -59,8 +59,15 @@
     if (rig.g) {
       rig.g.rotation.x = 0;
       rig.g.rotation.z = 0;
-      rig.g.scale.set(1, 1, 1);
+      // Restore the entity's base size (set by the game from stats.scale), not 1
+      const b = rig.baseScale || 1;
+      rig.g.scale.set(b, b, b);
     }
+  };
+
+  // Scale-Y that respects the rig's base size when the target is the root group
+  Animator.prototype._setSy = function (obj, v) {
+    obj.scale.y = (obj === this.rig.g) ? v * (this.rig.baseScale || 1) : v;
   };
 
   Animator.prototype.play = function (name, onDone) {
@@ -136,12 +143,13 @@
       if (j.rx !== undefined) obj.rotation.x = j.rx;
       if (j.ry !== undefined) obj.rotation.y = j.ry;
       if (j.rz !== undefined) obj.rotation.z = j.rz;
-      if (j.sy !== undefined) obj.scale.y = j.sy;
+      if (j.sy !== undefined) this._setSy(obj, j.sy);
     }
   };
 
   Animator.prototype._blendJoints = function (jA, jB, alpha) {
     const rig = this.rig;
+    const self = this;
     // gather all part names from both frames
     const parts = new Set(Object.keys(jA).concat(Object.keys(jB)));
     parts.forEach(function (part) {
@@ -151,11 +159,13 @@
       const b = jB[part] || {};
       const axes = new Set(Object.keys(a).concat(Object.keys(b)));
       axes.forEach(function (ax) {
-        const va = a[ax] !== undefined ? a[ax] : (obj.rotation[ax.slice(1)] || 0);
+        // 'sy' has no rotation to read back, so default it to a neutral 1
+        const cur = ax === 'sy' ? 1 : (obj.rotation[ax.slice(1)] || 0);
+        const va = a[ax] !== undefined ? a[ax] : cur;
         const vb = b[ax] !== undefined ? b[ax] : va;
         const lerped = va + (vb - va) * alpha;
         if (ax === 'sy') {
-          obj.scale.y = lerped;
+          self._setSy(obj, lerped);
         } else {
           obj.rotation[ax.slice(1)] = lerped;
         }
@@ -399,10 +409,149 @@
     ], { loop: false, speed: 1 });
   }
 
+  /* ─────────────────────────────────────────────────────────────────
+     Per-type locomotion (each zombie moves differently)
+   ───────────────────────────────────────────────────────────────── */
+
+  /** Walker shamble: uneven drag-step, lolling head, one arm higher than the other. */
+  function makeShambleClip(speed) {
+    return new Clip('walk', [
+      { t: 0.0,  joints: { lL: { rx:  0.50 }, lR: { rx: -0.25 }, aL: { rx: -1.55 }, aR: { rx: -1.05 }, torso: { rx: 0.10, rz:  0.08 }, head: { rx: 0.10, rz:  0.22 } } },
+      { t: 0.35, joints: { lL: { rx:  0.05 }, lR: { rx:  0.05 }, aL: { rx: -1.35 }, aR: { rx: -1.25 }, torso: { rx: 0.14, rz:  0.00 }, head: { rx: 0.16, rz:  0.10 } } },
+      { t: 0.7,  joints: { lL: { rx: -0.25 }, lR: { rx:  0.50 }, aL: { rx: -1.05 }, aR: { rx: -1.55 }, torso: { rx: 0.10, rz: -0.08 }, head: { rx: 0.10, rz: -0.22 } } },
+      { t: 1.05, joints: { lL: { rx:  0.05 }, lR: { rx:  0.05 }, aL: { rx: -1.25 }, aR: { rx: -1.35 }, torso: { rx: 0.14, rz:  0.00 }, head: { rx: 0.16, rz: -0.10 } } },
+      { t: 1.4,  joints: { lL: { rx:  0.50 }, lR: { rx: -0.25 }, aL: { rx: -1.55 }, aR: { rx: -1.05 }, torso: { rx: 0.10, rz:  0.08 }, head: { rx: 0.10, rz:  0.22 } } },
+    ], { loop: true, speed: speed || 1 });
+  }
+
+  /** Sprint: deep forward lean, arms pumping back instead of reaching, head thrust forward. */
+  function makeSprintClip(speed) {
+    const A = 0.95;
+    return new Clip('walk', [
+      { t: 0.0,  joints: { lL: { rx:  A }, lR: { rx: -A }, aL: { rx:  0.9 }, aR: { rx: -0.9 }, torso: { rx: 0.55, rz:  0.06 }, head: { rx: -0.35 } } },
+      { t: 0.2,  joints: { lL: { rx:  0 }, lR: { rx:  0 }, aL: { rx:  0.0 }, aR: { rx:  0.0 }, torso: { rx: 0.50, rz:  0.00 }, head: { rx: -0.30 } } },
+      { t: 0.4,  joints: { lL: { rx: -A }, lR: { rx:  A }, aL: { rx: -0.9 }, aR: { rx:  0.9 }, torso: { rx: 0.55, rz: -0.06 }, head: { rx: -0.35 } } },
+      { t: 0.6,  joints: { lL: { rx:  0 }, lR: { rx:  0 }, aL: { rx:  0.0 }, aR: { rx:  0.0 }, torso: { rx: 0.50, rz:  0.00 }, head: { rx: -0.30 } } },
+      { t: 0.8,  joints: { lL: { rx:  A }, lR: { rx: -A }, aL: { rx:  0.9 }, aR: { rx: -0.9 }, torso: { rx: 0.55, rz:  0.06 }, head: { rx: -0.35 } } },
+    ], { loop: true, speed: speed || 1.8 });
+  }
+
+  /** Brute stomp: heavy side-to-side weight shift, big slow arms that hang and swing. */
+  function makeStompClip(speed) {
+    return new Clip('walk', [
+      { t: 0.0,  joints: { lL: { rx:  0.45 }, lR: { rx: -0.35 }, aL: { rx: -0.35 }, aR: { rx:  0.25 }, torso: { rx: 0.18, rz:  0.16 }, head: { rx: 0.15, rz: -0.10 } } },
+      { t: 0.45, joints: { lL: { rx:  0.00 }, lR: { rx:  0.00 }, aL: { rx: -0.15 }, aR: { rx: -0.15 }, torso: { rx: 0.22, rz:  0.00 }, head: { rx: 0.20, rz:  0.00 } } },
+      { t: 0.9,  joints: { lL: { rx: -0.35 }, lR: { rx:  0.45 }, aL: { rx:  0.25 }, aR: { rx: -0.35 }, torso: { rx: 0.18, rz: -0.16 }, head: { rx: 0.15, rz:  0.10 } } },
+      { t: 1.35, joints: { lL: { rx:  0.00 }, lR: { rx:  0.00 }, aL: { rx: -0.15 }, aR: { rx: -0.15 }, torso: { rx: 0.22, rz:  0.00 }, head: { rx: 0.20, rz:  0.00 } } },
+      { t: 1.8,  joints: { lL: { rx:  0.45 }, lR: { rx: -0.35 }, aL: { rx: -0.35 }, aR: { rx:  0.25 }, torso: { rx: 0.18, rz:  0.16 }, head: { rx: 0.15, rz: -0.10 } } },
+    ], { loop: true, speed: speed || 1 });
+  }
+
+  /** Bloater waddle: short wide steps, arms held out from the swollen body, big belly sway. */
+  function makeWaddleClip(speed) {
+    return new Clip('walk', [
+      { t: 0.0, joints: { lL: { rx:  0.30 }, lR: { rx: -0.30 }, aL: { rx: -0.5, rz:  0.65 }, aR: { rx: -0.5, rz: -0.65 }, torso: { rz:  0.20, sy: 1.03 }, head: { rz: -0.12 } } },
+      { t: 0.5, joints: { lL: { rx: -0.30 }, lR: { rx:  0.30 }, aL: { rx: -0.5, rz:  0.65 }, aR: { rx: -0.5, rz: -0.65 }, torso: { rz: -0.20, sy: 1.00 }, head: { rz:  0.12 } } },
+      { t: 1.0, joints: { lL: { rx:  0.30 }, lR: { rx: -0.30 }, aL: { rx: -0.5, rz:  0.65 }, aR: { rx: -0.5, rz: -0.65 }, torso: { rz:  0.20, sy: 1.03 }, head: { rz: -0.12 } } },
+    ], { loop: true, speed: speed || 1 });
+  }
+
+  /** Spitter hunch: bent forward, neck craned, arms dangling, a retching bob. */
+  function makeHunchClip(speed) {
+    return new Clip('walk', [
+      { t: 0.0, joints: { lL: { rx:  0.40 }, lR: { rx: -0.40 }, aL: { rx: -0.45 }, aR: { rx: -0.20 }, torso: { rx: 0.45, rz:  0.05 }, head: { rx: -0.45 } } },
+      { t: 0.4, joints: { lL: { rx: -0.40 }, lR: { rx:  0.40 }, aL: { rx: -0.20 }, aR: { rx: -0.45 }, torso: { rx: 0.50, rz: -0.05 }, head: { rx: -0.30 } } },
+      { t: 0.8, joints: { lL: { rx:  0.40 }, lR: { rx: -0.40 }, aL: { rx: -0.45 }, aR: { rx: -0.20 }, torso: { rx: 0.45, rz:  0.05 }, head: { rx: -0.45 } } },
+    ], { loop: true, speed: speed || 1 });
+  }
+
+  /** Leaper prowl: low predator stalk, long strides, arms ready like claws. */
+  function makeProwlClip(speed) {
+    return new Clip('walk', [
+      { t: 0.0,  joints: { lL: { rx:  0.75 }, lR: { rx: -0.55 }, aL: { rx: -0.9 }, aR: { rx: -0.5 }, torso: { rx: 0.45, rz:  0.10 }, head: { rx: -0.30 } } },
+      { t: 0.3,  joints: { lL: { rx:  0.10 }, lR: { rx:  0.10 }, aL: { rx: -0.7 }, aR: { rx: -0.7 }, torso: { rx: 0.40, rz:  0.00 }, head: { rx: -0.25 } } },
+      { t: 0.6,  joints: { lL: { rx: -0.55 }, lR: { rx:  0.75 }, aL: { rx: -0.5 }, aR: { rx: -0.9 }, torso: { rx: 0.45, rz: -0.10 }, head: { rx: -0.30 } } },
+      { t: 0.9,  joints: { lL: { rx:  0.10 }, lR: { rx:  0.10 }, aL: { rx: -0.7 }, aR: { rx: -0.7 }, torso: { rx: 0.40, rz:  0.00 }, head: { rx: -0.25 } } },
+      { t: 1.2,  joints: { lL: { rx:  0.75 }, lR: { rx: -0.55 }, aL: { rx: -0.9 }, aR: { rx: -0.5 }, torso: { rx: 0.45, rz:  0.10 }, head: { rx: -0.30 } } },
+    ], { loop: true, speed: speed || 1 });
+  }
+
+  /** Death variants (non-looping). Root 'g' tilts; sy flattens. */
+  function makeDeathForwardClip() {
+    return new Clip('death', [
+      { t: 0.0,  joints: { g: { rx: 0.0,  sy: 1.0 }, aL: { rx: -1.4 }, aR: { rx: -1.4 } } },
+      { t: 0.25, joints: { g: { rx: 0.7,  sy: 0.9 }, aL: { rx: -0.2 }, aR: { rx: -0.2 } } },
+      { t: 0.5,  joints: { g: { rx: 1.57, sy: 0.25 }, aL: { rx: 0.4 }, aR: { rx: 0.4 } } },
+    ], { loop: false, speed: 1 });
+  }
+  function makeDeathCrumpleClip() {
+    return new Clip('death', [
+      { t: 0.0,  joints: { g: { sy: 1.0 }, lL: { rx: 0.0 }, lR: { rx: 0.0 }, torso: { rx: 0.0 } } },
+      { t: 0.22, joints: { g: { sy: 0.7 }, lL: { rx: 1.2 }, lR: { rx: 1.0 }, torso: { rx: 0.5 }, head: { rx: 0.5 } } },
+      { t: 0.5,  joints: { g: { rx: -0.3, sy: 0.35 }, lL: { rx: 1.4 }, lR: { rx: 1.4 }, torso: { rx: 0.7 } } },
+    ], { loop: false, speed: 1 });
+  }
+
+  /** Melee lunge: both arms thrust forward, torso snaps in, head jabs. Layered on top by game.js. */
+  function makeAttackClip() {
+    return new Clip('attack', [
+      { t: 0.0,  joints: { aL: { rx: -1.0 }, aR: { rx: -1.0 }, torso: { rx: 0.0 },  head: { rx: 0.0 } } },
+      { t: 0.10, joints: { aL: { rx: -2.0 }, aR: { rx: -2.0 }, torso: { rx: 0.55 }, head: { rx: -0.25 } } },
+      { t: 0.30, joints: { aL: { rx: -1.4 }, aR: { rx: -1.4 }, torso: { rx: 0.1 },  head: { rx: 0.0 } } },
+    ], { loop: false, speed: 1 });
+  }
+
+  /* ── Boss-specific clips ──────────────────────────────────────────── */
+
+  /** Heavy armoured plod: slow, planted steps, huge arm swing, head low. */
+  function makeBossPlodClip(speed) {
+    return new Clip('walk', [
+      { t: 0.0,  joints: { lL: { rx:  0.40 }, lR: { rx: -0.30 }, aL: { rx: -0.70 }, aR: { rx: -0.10 }, torso: { rx: 0.14, rz:  0.10 }, head: { rx: 0.18 } } },
+      { t: 0.5,  joints: { lL: { rx:  0.00 }, lR: { rx:  0.00 }, aL: { rx: -0.40 }, aR: { rx: -0.40 }, torso: { rx: 0.18, rz:  0.00 }, head: { rx: 0.22 } } },
+      { t: 1.0,  joints: { lL: { rx: -0.30 }, lR: { rx:  0.40 }, aL: { rx: -0.10 }, aR: { rx: -0.70 }, torso: { rx: 0.14, rz: -0.10 }, head: { rx: 0.18 } } },
+      { t: 1.5,  joints: { lL: { rx:  0.00 }, lR: { rx:  0.00 }, aL: { rx: -0.40 }, aR: { rx: -0.40 }, torso: { rx: 0.18, rz:  0.00 }, head: { rx: 0.22 } } },
+      { t: 2.0,  joints: { lL: { rx:  0.40 }, lR: { rx: -0.30 }, aL: { rx: -0.70 }, aR: { rx: -0.10 }, torso: { rx: 0.14, rz:  0.10 }, head: { rx: 0.18 } } },
+    ], { loop: true, speed: speed || 1 });
+  }
+
+  /** Summon: arms flung wide and up, back arched, head thrown back, trembling. */
+  function makeSummonClip() {
+    return new Clip('summon', [
+      { t: 0.0,  joints: { aL: { rx: -1.4, rz:  0.2 }, aR: { rx: -1.4, rz: -0.2 }, torso: { rx:  0.0 }, head: { rx: 0.0 } } },
+      { t: 0.35, joints: { aL: { rx: -2.7, rz:  0.9 }, aR: { rx: -2.7, rz: -0.9 }, torso: { rx: -0.35 }, head: { rx: -0.55 } } },
+      { t: 0.55, joints: { aL: { rx: -2.9, rz:  1.0 }, aR: { rx: -2.9, rz: -1.0 }, torso: { rx: -0.40, rz:  0.04 }, head: { rx: -0.60 } } },
+      { t: 0.75, joints: { aL: { rx: -2.7, rz:  0.9 }, aR: { rx: -2.7, rz: -0.9 }, torso: { rx: -0.35, rz: -0.04 }, head: { rx: -0.55 } } },
+      { t: 1.0,  joints: { aL: { rx: -1.4, rz:  0.2 }, aR: { rx: -1.4, rz: -0.2 }, torso: { rx:  0.0, rz: 0.0 }, head: { rx: 0.0 } } },
+    ], { loop: false, speed: 1 });
+  }
+
+  /** Boss collapse: sinks to its knees, slumps forward, then falls (slower than normal zombies). */
+  function makeBossDeathClip() {
+    return new Clip('death', [
+      { t: 0.0, joints: { g: { rx: 0.0, sy: 1.0 }, lL: { rx: 0.0 }, lR: { rx: 0.0 }, torso: { rx: 0.0 }, head: { rx: 0.0 } } },
+      { t: 0.4, joints: { g: { rx: 0.0, sy: 0.85 }, lL: { rx: 1.2 }, lR: { rx: 1.0 }, torso: { rx: 0.35 }, head: { rx: 0.4 }, aL: { rx: 0.3 }, aR: { rx: 0.3 } } },
+      { t: 0.9, joints: { g: { rx: 0.5, sy: 0.7 }, lL: { rx: 1.4 }, lR: { rx: 1.4 }, torso: { rx: 0.7 }, head: { rx: 0.6 } } },
+      { t: 1.4, joints: { g: { rx: 1.5, sy: 0.4 }, lL: { rx: 1.4 }, lR: { rx: 1.4 }, torso: { rx: 0.4 }, head: { rx: 0.3 } } },
+    ], { loop: false, speed: 1 });
+  }
+
   /* ── expose ───────────────────────────────────────────────────────── */
   window.ANIMATOR = {
     Clip,
     Animator,
+    makeBossPlodClip,
+    makeSummonClip,
+    makeBossDeathClip,
+    // per-type locomotion + deaths + attack
+    makeShambleClip,
+    makeSprintClip,
+    makeStompClip,
+    makeWaddleClip,
+    makeHunchClip,
+    makeProwlClip,
+    makeDeathForwardClip,
+    makeDeathCrumpleClip,
+    makeAttackClip,
     // clip factories
     makeWalkClip,
     makeRunClip,

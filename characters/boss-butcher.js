@@ -33,9 +33,9 @@
   function build() {
     const P = window.PALETTE;
     const { makeChar, box, flat } = window.RIG;
-    const { Animator, makeWalkClip, makeIdleClip, makeHitClip, makeDeathClip,
+    const { Animator, makeBossPlodClip, makeIdleClip, makeHitClip, makeBossDeathClip,
             makeBossWindupClip, makeBossChargeClip, makeBossStunClip,
-            makeBossSlamWindupClip, makeBossSlamClip } = window.ANIMATOR;
+            makeBossSlamWindupClip, makeBossSlamClip, makeAttackClip } = window.ANIMATOR;
 
     const rig = makeChar({
       skin:  P.walker,
@@ -47,31 +47,54 @@
       eyeColor: P.danger,
     });
 
-    // blood-stained apron
-    rig.g.add(box(0.95, 1.40, 0.14, P.dust,   0, 1.15, 0.26));
-    rig.g.add(box(0.80, 0.90, 0.12, P.blood,  0, 1.00, 0.28));  // blood stains
-
-    // hook arm (right arm replacement — mounted on aR group anchor)
-    // We add a hook as a child of the right arm limb after build
-    const hookShaft = box(0.10, 0.90, 0.10, P.metal, 0, -0.45, 0);
-    const hookCurve = box(0.35, 0.10, 0.10, P.metal, 0.17, -0.90, 0);
-    const hookTip   = box(0.10, 0.25, 0.10, P.metal, 0.34, -0.80, 0);
-    rig.aR.add(hookShaft, hookCurve, hookTip);
-
-    // remove the forearm skin box from aR — replace with hook
-    // (The limb function already added the box; we simply add hook on top,
-    //  which is visually fine at game resolution)
-
-    // spine ridge bumps
-    rig.g.add(box(0.14, 0.14, 0.14, P.concrete, 0, 2.00, -0.26));
-    rig.g.add(box(0.12, 0.12, 0.12, P.concrete, 0, 1.70, -0.24));
-    rig.g.add(box(0.10, 0.10, 0.10, P.concrete, 0, 1.40, -0.22));
+    // Blood-stained leather apron + straps, attached to the torso so it moves with the body
+    rig.torso.add(
+      box(0.95, 1.20, 0.14, P.dust,  0, -0.05, 0.28),
+      box(0.80, 0.80, 0.12, P.blood, 0, -0.20, 0.30),
+      box(0.12, 0.90, 0.10, P.nightBlack, -0.32, 0.20, 0.30, false),   // shoulder straps
+      box(0.12, 0.90, 0.10, P.nightBlack,  0.32, 0.20, 0.30, false),
+      box(0.14, 0.14, 0.14, P.concrete, 0, 0.50, -0.28),               // spine ridge
+      box(0.12, 0.12, 0.12, P.concrete, 0, 0.20, -0.26),
+      box(0.10, 0.10, 0.10, P.concrete, 0, -0.10, -0.24)
+    );
+    // Butcher's belt with hanging cleavers
+    rig.torso.add(box(0.95, 0.14, 0.58, P.nightBlack, 0, -0.50, 0, false));
+    for (let i = -1; i <= 1; i++) {
+      rig.torso.add(box(0.10, 0.34, 0.06, P.metal, i * 0.32, -0.74, 0.30, false),
+                    box(0.22, 0.20, 0.06, P.metal, i * 0.32, -0.95, 0.30, false));
+    }
+    // Hook arm: big meat hook + chain, on the right arm
+    rig.aR.add(
+      box(0.10, 0.90, 0.10, P.metal, 0, -0.45, 0),
+      box(0.35, 0.10, 0.10, P.metal, 0.17, -0.90, 0),
+      box(0.10, 0.25, 0.10, P.metal, 0.34, -0.80, 0),
+      box(0.12, 0.12, 0.12, P.concrete, 0, -1.05, 0, false)
+    );
+    // Left hand: giant cleaver
+    const cleaver = new THREE.Group();
+    cleaver.add(
+      box(0.10, 0.40, 0.10, P.wood, 0, -0.95, 0),
+      box(0.14, 0.60, 0.70, P.metal, 0, -1.40, 0.20),
+      flat(0.16, 0.50, 0.06, P.pickup, 0, -1.40, 0.56)       // bright edge
+    );
+    rig.aL.add(cleaver);
+    // Sack mask with stitched eye holes and a bloody grin
+    rig.head.add(
+      box(0.68, 0.68, 0.68, P.dust, 0, 0.0, 0),
+      box(0.16, 0.14, 0.06, P.nightBlack, -0.15, 0.08, 0.35, false),
+      box(0.16, 0.14, 0.06, P.nightBlack,  0.15, 0.08, 0.35, false),
+      flat(0.46, 0.08, 0.04, P.blood, 0, -0.18, 0.35),
+      box(0.04, 0.16, 0.04, P.nightBlack, -0.16, -0.18, 0.36, false),
+      box(0.04, 0.16, 0.04, P.nightBlack,  0.00, -0.18, 0.36, false),
+      box(0.04, 0.16, 0.04, P.nightBlack,  0.16, -0.18, 0.36, false)
+    );
 
     const anim = new Animator(rig);
-    anim.addClip(makeWalkClip(0.65));
+    anim.addClip(makeBossPlodClip(0.85));
     anim.addClip(makeIdleClip());
     anim.addClip(makeHitClip());
-    anim.addClip(makeDeathClip());
+    anim.addClip(makeBossDeathClip());
+    anim.addClip(makeAttackClip());
     anim.addClip(makeBossWindupClip());
     anim.addClip(makeBossChargeClip());
     anim.addClip(makeBossStunClip());
@@ -176,7 +199,7 @@
 
   function updateAnim(state, dt, moving, phaseName) {
     const anim = state.anim;
-    if (state.dead) { anim.forcePlay('death'); anim.update(dt); return; }
+    if (state.dead) { anim.play('death'); anim.update(dt); return; }
 
     if (phaseName === 'slam_windup') {
       anim.play('slam_windup');
@@ -186,6 +209,8 @@
       anim.play('windup');
     } else if (phaseName === 'dash') {
       anim.play('charge');
+    } else if (state.attackT > 0) {
+      anim.play('attack');
     } else if (state.hitFlash > 0) {
       anim.play('hit');
     } else if (moving) {

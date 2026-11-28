@@ -3,18 +3,19 @@
 Source: https://partners.gamepix.com/sdk/doc/javascript (verified against the docs on 2026-11-28).
 Where a section says "Not in docs", check the GamePix Guidelines page before relying on it.
 
-## 1. Current state of this project (what must change)
+## 1. Current state of this project
 
-`game.js` has a `gpx*` hook block at the top, but it targets the **legacy** API and the SDK
-script is **not loaded** in `index.html`, so today nothing reaches GamePix.
+Already integrated (see `game.js`, "GamePix SDK v3 hooks", and `index.html`):
 
-| Hook in game.js | Problem | v3 replacement |
-|---|---|---|
-| `GamePix.pause()` / `GamePix.resume()` | Not in v3. We should *receive* pause/resume, not send them | `GamePix.events.on('pause' \| 'resume', fn)` |
-| `GamePix.gameOver()` | Not in v3 | `GamePix.sadMoment('game_over')` |
-| `GamePix.happyMoment()` | Exists, but takes an optional type | `GamePix.happyMoment('boss_defeated')` |
-| `GamePix.updateScore(n)` | Legacy, still listed | Keep (numbers only) |
-| (missing) | Required in manual lifecycle | `lifecycle.loading()`, `lifecycle.loaded()`, `lifecycle.gameStart()` |
+- SDK + `GamePixConfig = { lifecycle: 'manual' }` loaded first in `index.html`
+- `loading(100)` + `loaded()` at the end of boot; `gameStart()` on each START/RESTART
+- SDK `pause`/`resume` events -> `sdkPaused` flag + audio suspend/resume (no PAUSED panel)
+- `happyMoment('boss_defeated' | 'high_score' | 'city_cleared')`, `sadMoment('game_over')`
+- `updateScore` at run end, `updateLevel` after each round
+- All calls are guarded, so the game still runs if the SDK fails to load
+
+Not done yet: ads (section 6), and testing with the inspector (section 9).
+Sections 2-5 below are the reference the integration follows.
 
 ## 2. Load the SDK (index.html)
 

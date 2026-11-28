@@ -15,6 +15,10 @@
   const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(CF.renderWidth, CF.renderHeight, false);
+  if (CF.shadows) {
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  }
 
   function fit() {
     const s = Math.min(window.innerWidth / 16, window.innerHeight / 9);
@@ -39,7 +43,19 @@
   const ambientLight = new THREE.AmbientLight(0x9aa6b0, 0.8);
   const sunLight = new THREE.DirectionalLight(0xffc890, 1.1);
   sunLight.position.set(-12, 24, 10);
-  scene.add(ambientLight, sunLight);
+  scene.add(ambientLight, sunLight, sunLight.target);
+
+  // Sun shadow: a box around the player that follows them (cheap with an ortho view)
+  const SUN_OFFSET = { x: -12, y: 24, z: 10 };
+  if (CF.shadows) {
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(CF.shadowMapSize, CF.shadowMapSize);
+    const sc = sunLight.shadow.camera;
+    sc.left = -26; sc.right = 26; sc.top = 26; sc.bottom = -26;
+    sc.near = 1; sc.far = 80;
+    sunLight.shadow.bias = -0.0004;
+    sunLight.shadow.normalBias = 0.03;
+  }
 
   // Flashlight SpotLight attached above/behind player (subtle boost in dark maps)
   const flashLight = new THREE.SpotLight(0xffe8b0, 0.6, 20, Math.PI / 4, 0.5, 1.2);
@@ -85,6 +101,13 @@
     cam.position.set(cx + sx, Math.sin(tilt) * camDist, cz + Math.cos(tilt) * camDist + sz);
     cam.lookAt(cx, 0, cz);
     cam.updateMatrixWorld();
+
+    // Sun + shadow box follow the player (snapped to texels to avoid shimmer)
+    const snap = (2 * 26) / CF.shadowMapSize;
+    const lx = Math.round(playerX / snap) * snap;
+    const lz = Math.round(playerZ / snap) * snap;
+    sunLight.position.set(lx + SUN_OFFSET.x, SUN_OFFSET.y, lz + SUN_OFFSET.z);
+    sunLight.target.position.set(lx, 0, lz);
 
     // Update player flashlight
     flashLight.position.set(playerX, 3.2, playerZ);

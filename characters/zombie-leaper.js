@@ -43,7 +43,9 @@
     const P = window.PALETTE;
     const { makeChar } = window.RIG;
     const { Animator, makeWalkClip, makeIdleClip, makeHitClip, makeDeathClip,
-            makeGroundRiseClip, makeLeaperCrouchClip, makeLeaperLeapClip } = window.ANIMATOR;
+            makeGroundRiseClip, makeLeaperCrouchClip, makeLeaperLeapClip, makeProwlClip,
+            makeDeathForwardClip, makeAttackClip } = window.ANIMATOR;
+    const { box } = window.RIG;
 
     const rig = makeChar({
       skin:  P.leaper,
@@ -53,12 +55,28 @@
       eyes:  true,
     });
 
+    // Predator build: clawed forearms, spine ridge, glowing brow band
+    const claws = function (arm) {
+      arm.add(
+        box(0.30, 0.50, 0.30, P.leaper, 0, -0.92, 0),
+        box(0.06, 0.28, 0.06, P.pickup, -0.08, -1.25, 0.1, false),
+        box(0.06, 0.28, 0.06, P.pickup,  0.08, -1.25, 0.1, false)
+      );
+    };
+    claws(rig.aL);
+    claws(rig.aR);
+    for (let i = 0; i < 4; i++) {
+      rig.torso.add(box(0.10, 0.18, 0.10, P.darkGreen, 0, 0.35 - i * 0.22, -0.30, false));
+    }
+    rig.head.add(box(0.5, 0.08, 0.06, P.muzzle, 0, 0.18, 0.31, false));
+
     const anim = new Animator(rig);
-    anim.addClip(makeWalkClip(1.3));
+    anim.addClip(makeProwlClip(1.3));
     anim.addClip(makeIdleClip());
     anim.addClip(makeHitClip());
-    anim.addClip(makeDeathClip());
+    anim.addClip(makeDeathForwardClip());
     anim.addClip(makeGroundRiseClip());
+    anim.addClip(makeAttackClip());
     anim.addClip(makeLeaperCrouchClip());
     anim.addClip(makeLeaperLeapClip());
     anim.play('idle');
@@ -137,12 +155,27 @@
   function updateAnim(state, dt, moving, phaseName) {
     const anim = state.anim;
     if (state.rising) { anim.play('ground_rise'); anim.update(dt); return; }
-    if (state.dead)   { anim.forcePlay('death');  anim.update(dt); return; }
+    if (state.dead)   { anim.play('death');  anim.update(dt); return; }
 
+    const g = state.rig.g;
+    const base = state.sc || 1;
     if (phaseName === 'crouch') {
       anim.play('crouch');
+      // Coil: squash down and shake, telegraphing the pounce
+      const f = 1 - Math.max(0, state.phaseT) / STATS.crouchTime;
+      anim.update(dt);
+      g.scale.set(base * (1 + 0.12 * f), base * (1 - 0.22 * f), base * (1 + 0.12 * f));
+      return;
     } else if (phaseName === 'leap') {
       anim.play('leap');
+      // Arc through the air, stretched along the jump
+      const u = 1 - Math.max(0, state.phaseT) / STATS.leapDuration;
+      anim.update(dt);
+      g.position.y = Math.sin(Math.max(0, Math.min(1, u)) * Math.PI) * 1.6;
+      g.scale.set(base * 0.9, base * 1.12, base * 1.15);
+      return;
+    } else if (state.attackT > 0) {
+      anim.play('attack');
     } else if (state.hitFlash > 0) {
       anim.play('hit');
     } else if (moving) {
@@ -150,6 +183,7 @@
     } else {
       anim.play('idle');
     }
+    g.position.y = 0;
     anim.update(dt);
   }
 

@@ -32,7 +32,8 @@
   function build() {
     const P = window.PALETTE;
     const { makeChar } = window.RIG;
-    const { Animator, makeRunClip, makeIdleClip, makeHitClip, makeDeathClip, makeGroundRiseClip } = window.ANIMATOR;
+    const { Animator, makeSprintClip, makeIdleClip, makeHitClip, makeDeathForwardClip, makeGroundRiseClip, makeAttackClip } = window.ANIMATOR;
+    const { box, flat } = window.RIG;
 
     const rig = makeChar({
       skin:  P.runner,
@@ -43,15 +44,24 @@
       eyes:  true,
     });
 
-    // runners lean forward by default
-    rig.torso.rotation.x = 0.22;
+    // Gaunt: bare ribs, ragged shirt strips and a wild snarling jaw
+    rig.torso.add(
+      box(0.34, 0.12, 0.05, P.pickup, 0, 0.18, 0.27, false),
+      box(0.34, 0.12, 0.05, P.pickup, 0, -0.02, 0.27, false)
+    );
+    rig.head.add(
+      box(0.40, 0.10, 0.10, P.nightBlack, 0, -0.18, 0.28, false),   // open mouth
+      box(0.06, 0.06, 0.04, P.pickup, -0.10, -0.12, 0.34, false),   // teeth
+      box(0.06, 0.06, 0.04, P.pickup, 0.10, -0.12, 0.34, false)
+    );
 
     const anim = new Animator(rig);
-    anim.addClip(makeRunClip(1.8));
+    anim.addClip(makeSprintClip(1.9));
     anim.addClip(makeIdleClip());
     anim.addClip(makeHitClip());
-    anim.addClip(makeDeathClip());
+    anim.addClip(makeDeathForwardClip());
     anim.addClip(makeGroundRiseClip());
+    anim.addClip(makeAttackClip());
     anim.play('idle');
 
     return { rig, anim };
@@ -75,11 +85,13 @@
   function updateAnim(state, dt, moving) {
     const anim = state.anim;
     if (state.rising) { anim.play('ground_rise'); anim.update(dt); return; }
-    if (state.dead)   { anim.forcePlay('death');  anim.update(dt); return; }
-    if (state.hitFlash > 0) {
+    if (state.dead)   { anim.play('death');  anim.update(dt); return; }
+    if (state.attackT > 0) {
+      anim.play('attack');
+    } else if (state.hitFlash > 0) {
       anim.play('hit');
     } else if (moving) {
-      anim.play('walk');   // 'walk' clip is the run clip we registered
+      anim.play('walk');   // 'walk' clip is the sprint clip we registered
     } else {
       anim.play('idle');
     }

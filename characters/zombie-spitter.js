@@ -31,14 +31,14 @@
     speed:   2,
     health:  2,
     danger:  3,
-    colors:  { body: P.spitter, head: P.spitter, eyes: P.acid },
+    colors:  { body: P.walker, head: P.spitter, eyes: P.darkGreen },   // darker body/eyes so the acid sac reads in the portrait
   };
 
   function build() {
     const P = window.PALETTE;
     const { makeChar, box, flat } = window.RIG;
     const { Animator, makeWalkClip, makeIdleClip, makeHitClip, makeDeathClip,
-            makeGroundRiseClip, makeSpitterSpitClip } = window.ANIMATOR;
+            makeGroundRiseClip, makeSpitterSpitClip, makeHunchClip, makeDeathCrumpleClip, makeAttackClip } = window.ANIMATOR;
 
     const rig = makeChar({
       skin:  P.spitter,
@@ -48,19 +48,29 @@
       eyeColor: P.acid,
     });
 
-    // swollen throat sac
-    rig.g.add(box(0.30, 0.25, 0.12, P.acid, 0, 1.75, 0.32, false));
-    // toxic glow dots on torso
-    rig.g.add(flat(0.08, 0.08, 0.08, P.acid, -0.25, 1.65, 0.26));
-    rig.g.add(flat(0.08, 0.08, 0.08, P.acid,  0.20, 1.80, 0.26));
+    // Throat sac + drool are children of the head, so they heave with the spit animation
+    const sac = box(0.34, 0.30, 0.16, P.acid, 0, -0.28, 0.30, false);
+    rig.head.add(sac);
+    rig.head.add(box(0.30, 0.34, 0.10, P.acid, 0, -0.42, 0.34, false));   // dripping chin
+    rig.head.add(box(0.08, 0.20, 0.06, P.acid, 0.10, -0.62, 0.33, false)); // drool string
+    // Acid pustules on the torso and a bloated back sac
+    rig.torso.add(
+      flat(0.12, 0.12, 0.06, P.acid, -0.25, 0.20, 0.27),
+      flat(0.12, 0.12, 0.06, P.acid,  0.20, 0.32, 0.27),
+      flat(0.10, 0.10, 0.06, P.acid,  0.00, -0.10, 0.27),
+      box(0.50, 0.50, 0.28, P.darkGreen, 0, 0.10, -0.38),
+      box(0.32, 0.32, 0.18, P.acid, 0, 0.10, -0.54, false)
+    );
+    rig.sac = sac;
 
     const anim = new Animator(rig);
-    anim.addClip(makeWalkClip(0.75));
+    anim.addClip(makeHunchClip(0.8));
     anim.addClip(makeIdleClip());
     anim.addClip(makeHitClip());
-    anim.addClip(makeDeathClip());
+    anim.addClip(makeDeathCrumpleClip());
     anim.addClip(makeGroundRiseClip());
     anim.addClip(makeSpitterSpitClip());
+    anim.addClip(makeAttackClip());
     anim.play('idle');
 
     return { rig, anim };
@@ -115,12 +125,18 @@
 
   function updateAnim(state, dt, moving, spitting) {
     const anim = state.anim;
+    // Telegraph: the throat sac swells as the next spit comes due
+    if (state.rig && state.rig.sac && !state.rising && !state.dead) {
+      const ready = 1 - Math.max(0, Math.min(1, (state.spitT || 0) / STATS.spitCooldown));
+      const sc = 1 + ready * 0.55 + Math.sin((state.spitT || 0) * 18) * 0.06 * ready;
+      state.rig.sac.scale.set(sc, sc, sc);
+    }
     if (state.rising) { anim.play('ground_rise'); anim.update(dt); return; }
-    if (state.dead)   { anim.forcePlay('death');  anim.update(dt); return; }
+    if (state.dead)   { anim.play('death');  anim.update(dt); return; }
     if (spitting && !anim.isPlaying('spit')) {
       anim.forcePlay('spit');
     } else if (!anim.isPlaying('spit')) {
-      anim.play(state.hitFlash > 0 ? 'hit' : moving ? 'walk' : 'idle');
+      anim.play(state.attackT > 0 ? 'attack' : state.hitFlash > 0 ? 'hit' : moving ? 'walk' : 'idle');
     }
     anim.update(dt);
   }

@@ -38,6 +38,9 @@ const PALETTE = {
   playerBoots:   0x2a2530,
 
   // ── Zombie base colors ──────────────────────────────────────────────
+  carRed:        0xa8322a,   // parked-car body colours (must stand out from asphalt)
+  carBlue:       0x3a6a9a,
+  carWhite:      0xb8b8ae,
   walker:        0x6f9a4a,
   darkGreen:     0x3f6b3a,
   runner:        0xb5c24a,
@@ -56,9 +59,6 @@ const PALETTE = {
   acid:          0x9bff3a,
   pickup:        0xe8e0c8,
   uiText:       '#f2e6c9',
-  uiAccent:     '#e07a35',
-  uiDanger:     '#d63a2f',
-  uiPanel:      'rgba(14,20,26,0.8)',
 };
 
 const CONFIG = {
@@ -67,7 +67,8 @@ const CONFIG = {
   renderHeight:   720,         // HD render buffer
   cameraViewWidth: 40,         // world units visible horizontally (wider for bigger maps)
   cameraTiltDeg:  45,
-  cameraFollow:   0.12,
+  shadows:        true,        // sun shadows (turn off for low-end devices)
+  shadowMapSize:  2048,
 
   // ── Maps & Sections ────────────────────────────────────────────────
   mapsCount:      3,
@@ -96,8 +97,6 @@ const CONFIG = {
   // ── Weapons ────────────────────────────────────────────────────────
   weapons: {
     pistol:  { delay: 0.45, damage: 1.0, pellets: 1, spread: 0, knockback: 0.005 },
-    smg:     { delay: 0.12, damage: 0.6, pellets: 1, spread: 0.08, knockback: 0.003 },
-    shotgun: { delay: 0.95, damage: 1.0, pellets: 6, spread: 0.22, knockback: 0.012 },
   },
 
   // ── Zombie type definitions ─────────────────────────────────────────
@@ -111,12 +110,7 @@ const CONFIG = {
     leaper:  { hp: 3,  speed: 3.0, dmg: 10, scale: 0.95, cost: 2, from: 8,  pts: 25 },
   },
 
-  // ── Bosses — one per map ────────────────────────────────────────────
-  bosses: [
-    { charId: 'juggernaut',  round: 5,  name: 'JUGGERNAUT',   hp: 120, scale: 2.5 },
-    { charId: 'spore_matron',round: 10, name: 'SPORE MATRON', hp: 150, scale: 2.0 },
-    { charId: 'butcher',     round: 15, name: 'THE BUTCHER',  hp: 200, scale: 2.2 },
-  ],
+  // Boss base stats live in characters/boss-*.js; this only scales them in endless mode.
   bossScalePerCycle: 0.35,   // extra HP fraction per repeat cycle in endless mode
 
   // ── Zombie spawn (ground emergence) ────────────────────────────────
@@ -139,7 +133,6 @@ const CONFIG = {
   surroundRadius:  1.8,
 
   // ── Boss health scaling (endless mode after map 3) ─────────────────
-  endlessBossHpScale: 1.5,   // extra multiplier per endless cycle
 
   // ── Zombie Intro Cards ─────────────────────────────────────────────
   INTRO: {

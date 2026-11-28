@@ -32,7 +32,8 @@
   function build() {
     const P = window.PALETTE;
     const { makeChar, box } = window.RIG;
-    const { Animator, makeWalkClip, makeIdleClip, makeHitClip, makeDeathClip, makeGroundRiseClip } = window.ANIMATOR;
+    const { Animator, makeStompClip, makeIdleClip, makeHitClip, makeDeathCrumpleClip, makeGroundRiseClip, makeAttackClip } = window.ANIMATOR;
+    const { flat } = window.RIG;
 
     const rig = makeChar({
       skin:  P.brute,
@@ -42,16 +43,27 @@
       eyes:  true,
     });
 
-    // chunky shoulder pads
-    rig.g.add(box(0.5, 0.35, 0.4, P.brute, -0.75, 2.05, 0));
-    rig.g.add(box(0.5, 0.35, 0.4, P.brute,  0.75, 2.05, 0));
+    // Shoulder pads move with the torso now (they used to float in place), with rusty spikes
+    rig.torso.add(
+      box(0.55, 0.38, 0.45, P.metal, -0.78, 0.55, 0),
+      box(0.55, 0.38, 0.45, P.metal,  0.78, 0.55, 0),
+      box(0.14, 0.30, 0.14, P.rust, -0.78, 0.90, 0, false),
+      box(0.14, 0.30, 0.14, P.rust,  0.78, 0.90, 0, false),
+      box(0.70, 0.40, 0.08, P.metal, 0, 0.1, 0.30),                // chest plate
+      box(0.80, 0.12, 0.54, P.nightBlack, 0, -0.40, 0, false)       // belt
+    );
+    // Oversized fists and a scarred brow
+    rig.aL.add(box(0.42, 0.40, 0.42, P.brute, 0, -0.92, 0));
+    rig.aR.add(box(0.42, 0.40, 0.42, P.brute, 0, -0.92, 0));
+    rig.head.add(box(0.66, 0.10, 0.12, P.nightBlack, 0, 0.14, 0.30, false));
 
     const anim = new Animator(rig);
-    anim.addClip(makeWalkClip(0.6));   // slower stomp
+    anim.addClip(makeStompClip(0.65));
     anim.addClip(makeIdleClip());
     anim.addClip(makeHitClip());
-    anim.addClip(makeDeathClip());
+    anim.addClip(makeDeathCrumpleClip());
     anim.addClip(makeGroundRiseClip());
+    anim.addClip(makeAttackClip());
     anim.play('idle');
 
     return { rig, anim };
@@ -73,8 +85,8 @@
   function updateAnim(state, dt, moving) {
     const anim = state.anim;
     if (state.rising) { anim.play('ground_rise'); anim.update(dt); return; }
-    if (state.dead)   { anim.forcePlay('death');  anim.update(dt); return; }
-    anim.play(state.hitFlash > 0 ? 'hit' : moving ? 'walk' : 'idle');
+    if (state.dead)   { anim.play('death');  anim.update(dt); return; }
+    anim.play(state.attackT > 0 ? 'attack' : state.hitFlash > 0 ? 'hit' : moving ? 'walk' : 'idle');
     anim.update(dt);
   }
 

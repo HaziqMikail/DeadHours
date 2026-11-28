@@ -28,8 +28,8 @@
   function build() {
     const P = window.PALETTE;
     const { makeChar, box, flat } = window.RIG;
-    const { Animator, makeWalkClip, makeIdleClip, makeHitClip, makeDeathClip,
-            makeBossWindupClip, makeBossChargeClip, makeBossStunClip } = window.ANIMATOR;
+    const { Animator, makeBossPlodClip, makeIdleClip, makeHitClip, makeBossDeathClip,
+            makeBossWindupClip, makeBossChargeClip, makeBossStunClip, makeAttackClip } = window.ANIMATOR;
 
     const rig = makeChar({
       skin:  P.brute,
@@ -40,20 +40,38 @@
       eyeColor: P.danger,
     });
 
-    // rust-orange armor plates
-    rig.g.add(box(1.30, 0.50, 0.80, P.metal,  0,     1.90, 0.10));   // chest plate
-    rig.g.add(box(0.50, 0.50, 0.50, P.rust,  -0.90,  2.00, 0.00));   // left shoulder
-    rig.g.add(box(0.50, 0.50, 0.50, P.rust,   0.90,  2.00, 0.00));   // right shoulder
-    rig.g.add(box(0.90, 0.30, 0.60, P.metal,  0,     0.60, 0.00));   // waist plate
-    // glowing eye sockets (extra glow)
-    rig.g.add(flat(0.18, 0.14, 0.04, P.danger, -0.14, 2.60, 0.32));
-    rig.g.add(flat(0.18, 0.14, 0.04, P.danger,  0.14, 2.60, 0.32));
+    // Armour is attached to the body parts so it moves with them (it used to float in place)
+    rig.torso.add(
+      box(1.30, 0.55, 0.80, P.metal, 0, 0.30, 0.08),         // chest plate
+      box(0.30, 0.55, 0.12, P.rust, -0.40, 0.30, 0.46),      // rust streaks down the plate
+      box(0.30, 0.55, 0.12, P.rust,  0.40, 0.30, 0.46),
+      box(0.90, 0.30, 0.60, P.metal, 0, -0.55, 0),           // waist plate
+      box(0.20, 0.50, 0.20, P.rust, -0.50, 0.85, -0.25),     // exhaust pipes on the back
+      box(0.20, 0.50, 0.20, P.rust,  0.50, 0.85, -0.25)
+    );
+    // Heavy pauldrons with spikes, riveted gauntlets
+    rig.aL.add(box(0.60, 0.50, 0.60, P.rust, 0, 0.05, 0), box(0.14, 0.34, 0.14, P.metal, 0, 0.42, 0, false),
+               box(0.42, 0.34, 0.42, P.metal, 0, -0.80, 0));
+    rig.aR.add(box(0.60, 0.50, 0.60, P.rust, 0, 0.05, 0), box(0.14, 0.34, 0.14, P.metal, 0, 0.42, 0, false),
+               box(0.42, 0.34, 0.42, P.metal, 0, -0.80, 0));
+    // Horned helmet with a glowing visor slit; the whole head piece nods with the head
+    rig.head.add(
+      box(0.70, 0.30, 0.70, P.metal, 0, 0.30, 0),
+      box(0.12, 0.36, 0.12, P.concrete, -0.36, 0.52, 0, false),
+      box(0.12, 0.36, 0.12, P.concrete,  0.36, 0.52, 0, false),
+      flat(0.46, 0.08, 0.04, P.danger, 0, 0.06, 0.32)
+    );
+    // Glowing furnace core in the chest that flares while winding up a charge
+    const core = flat(0.34, 0.30, 0.06, P.burntOrange, 0, 0.32, 0.50);
+    rig.torso.add(core);
+    rig.core = core;
 
     const anim = new Animator(rig);
-    anim.addClip(makeWalkClip(0.55));
+    anim.addClip(makeBossPlodClip(0.7));
     anim.addClip(makeIdleClip());
     anim.addClip(makeHitClip());
-    anim.addClip(makeDeathClip());
+    anim.addClip(makeBossDeathClip());
+    anim.addClip(makeAttackClip());
     anim.addClip(makeBossWindupClip());
     anim.addClip(makeBossChargeClip());
     anim.addClip(makeBossStunClip());
@@ -135,16 +153,34 @@
     }
   }
 
+  // Cached glow materials for the chest core
+  let _hotMat = null, _warmMat = null;
+  function RIG_DANGER() { return _hotMat || (_hotMat = window.RIG.basicMat(window.PALETTE.danger)); }
+  function RIG_ORANGE() { return _warmMat || (_warmMat = window.RIG.basicMat(window.PALETTE.burntOrange)); }
+
   function updateAnim(state, dt, moving, phaseName) {
     const anim = state.anim;
-    if (state.dead)   { anim.forcePlay('death'); anim.update(dt); return; }
+    if (state.dead)   { anim.play('death'); anim.update(dt); return; }
 
+    const rig = state.rig;
+    // Chest core: dim while chasing, blazing during windup/charge, dark while stunned
+    if (rig.core) {
+      const hot = phaseName === 'windup' || phaseName === 'charge' || phaseName === 'charge_end';
+      rig.core.material = hot ? RIG_DANGER() : RIG_ORANGE();
+      rig.core.visible = phaseName !== 'stun' || Math.floor(state.phaseT * 6) % 2 === 0;
+      const k = hot ? 1.4 + Math.sin(state.phaseT * 30) * 0.25 : 1;
+      rig.core.scale.set(k, k, 1);
+    }
+    // Windup: paw the ground and shake the whole body; charge: stretch forward
     if (phaseName === 'windup') {
       anim.play('windup');
+      rig.g.position.x = state.x + (Math.random() - 0.5) * 0.08;
     } else if (phaseName === 'charge' || phaseName === 'charge_end') {
       anim.play('charge');
     } else if (phaseName === 'stun') {
       anim.play('stun');
+    } else if (state.attackT > 0) {
+      anim.play('attack');
     } else if (state.hitFlash > 0) {
       anim.play('hit');
     } else if (moving) {

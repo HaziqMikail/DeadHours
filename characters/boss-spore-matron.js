@@ -27,8 +27,8 @@
   function build() {
     const P = window.PALETTE;
     const { makeChar, box, flat } = window.RIG;
-    const { Animator, makeWalkClip, makeIdleClip, makeHitClip, makeDeathClip,
-            makeBossWindupClip, makeBossStunClip } = window.ANIMATOR;
+    const { Animator, makeWaddleClip, makeIdleClip, makeHitClip, makeBossDeathClip,
+            makeBossWindupClip, makeBossStunClip, makeSummonClip, makeAttackClip } = window.ANIMATOR;
 
     const rig = makeChar({
       skin:  P.bloater,
@@ -39,28 +39,51 @@
       eyeColor: P.acid,
     });
 
-    // pustule bumps
-    for (let i = 0; i < 6; i++) {
-      const px = (Math.random() - 0.5) * 1.0;
-      const py = 0.9 + Math.random() * 0.9;
-      const ps = 0.18 + Math.random() * 0.22;
-      rig.g.add(box(ps, ps, ps * 0.7, P.bloaterPatch, px, py, 0.28));
-    }
+    // Everything is attached to body parts so it sways and heaves with the animation.
+    // Fixed (not random) layout so the boss always looks the same.
+    const pods = [];
+    const podSpots = [[-0.40, 0.35, 0.28, 0.34], [0.30, 0.15, 0.30, 0.28], [0.00, -0.25, 0.30, 0.38],
+                      [-0.35, -0.30, 0.28, 0.24], [0.40, 0.45, 0.26, 0.22], [0.05, 0.55, 0.26, 0.20]];
+    podSpots.forEach(function (sp) {
+      const pod = box(sp[3], sp[3], sp[3] * 0.7, P.bloaterPatch, sp[0], sp[1], sp[2]);
+      rig.torso.add(pod);
+      pods.push(pod);
+    });
+    // Glowing spore sacs on the back that pulse with each volley
+    const sacs = [
+      box(0.40, 0.46, 0.30, P.acid, -0.30, 0.30, -0.36, false),
+      box(0.34, 0.40, 0.28, P.acid,  0.30, 0.10, -0.36, false),
+      box(0.28, 0.34, 0.24, P.acid,  0.00, 0.55, -0.34, false),
+    ];
+    sacs.forEach(function (m) { rig.torso.add(m); });
+    rig.sacs = sacs;
 
-    // toxic crown pustules
-    rig.g.add(box(0.28, 0.28, 0.20, P.acid, -0.35, 2.55, 0.0));
-    rig.g.add(box(0.28, 0.28, 0.20, P.acid,  0.35, 2.55, 0.0));
-    rig.g.add(box(0.22, 0.30, 0.18, P.acid,  0.00, 2.70, 0.0));
-
-    // toxic glow skin patches
-    rig.g.add(flat(0.12, 0.12, 0.08, P.acid,  0.50, 1.50, 0.30));
-    rig.g.add(flat(0.12, 0.12, 0.08, P.acid, -0.45, 1.80, 0.30));
+    // Mushroom-crown on the head: stalks + caps, glowing underneath
+    rig.head.add(
+      box(0.14, 0.30, 0.14, P.darkGreen, -0.22, 0.45, 0, false),
+      box(0.14, 0.40, 0.14, P.darkGreen,  0.20, 0.50, 0.05, false),
+      box(0.40, 0.14, 0.40, P.bloaterPatch, -0.22, 0.66, 0),
+      box(0.50, 0.16, 0.50, P.bloaterPatch,  0.20, 0.78, 0.05),
+      flat(0.30, 0.04, 0.30, P.acid, -0.22, 0.58, 0),
+      flat(0.40, 0.04, 0.40, P.acid,  0.20, 0.69, 0.05)
+    );
+    // Gaping, acid-dripping maw
+    rig.head.add(
+      box(0.38, 0.18, 0.08, P.nightBlack, 0, -0.14, 0.31, false),
+      box(0.08, 0.30, 0.06, P.acid, -0.10, -0.32, 0.32, false),
+      box(0.08, 0.22, 0.06, P.acid,  0.10, -0.28, 0.32, false)
+    );
+    // Long tendril arms: oversized fingers hanging from each hand
+    rig.aL.add(box(0.14, 0.50, 0.14, P.darkGreen, -0.10, -1.05, 0, false), box(0.14, 0.40, 0.14, P.darkGreen, 0.10, -1.00, 0, false));
+    rig.aR.add(box(0.14, 0.50, 0.14, P.darkGreen, -0.10, -1.05, 0, false), box(0.14, 0.40, 0.14, P.darkGreen, 0.10, -1.00, 0, false));
 
     const anim = new Animator(rig);
-    anim.addClip(makeWalkClip(0.6));
+    anim.addClip(makeWaddleClip(0.5));
     anim.addClip(makeIdleClip());
     anim.addClip(makeHitClip());
-    anim.addClip(makeDeathClip());
+    anim.addClip(makeBossDeathClip());
+    anim.addClip(makeSummonClip());
+    anim.addClip(makeAttackClip());
     anim.addClip(makeBossWindupClip());
     anim.addClip(makeBossStunClip());
     anim.play('idle');
@@ -121,7 +144,9 @@
     }
     if (state.spawnT <= 0) {
       state.spawnT = STATS.spawnCooldown;
+      state.summonT = 1.0;
       didSpawn = true;
+      moving = false;
     }
 
     return { ux, uz, speed: state.sp, moving, phaseName: 'chase', didSpit, didSpawn };
@@ -129,10 +154,25 @@
 
   function updateAnim(state, dt, moving, phaseName, spitting) {
     const anim = state.anim;
-    if (state.dead) { anim.forcePlay('death'); anim.update(dt); return; }
+    if (state.dead) { anim.play('death'); anim.update(dt); return; }
 
-    if (spitting) {
+    const rig = state.rig;
+    // Spore sacs breathe constantly and flare during a volley or a summon
+    if (rig.sacs) {
+      const flare = (spitting || (state.summonT > 0)) ? 0.5 : 0;
+      for (let i = 0; i < rig.sacs.length; i++) {
+        const k = 1 + Math.sin((state.x + i * 2) + performance.now() * 0.004 + i) * 0.08 + flare;
+        rig.sacs[i].scale.set(k, k, k);
+      }
+    }
+    state.summonT = Math.max(0, (state.summonT || 0) - dt);
+
+    if (state.summonT > 0) {
+      anim.play('summon');
+    } else if (spitting) {
       anim.play('windup');
+    } else if (state.attackT > 0) {
+      anim.play('attack');
     } else if (state.hitFlash > 0) {
       anim.play('hit');
     } else if (moving) {
