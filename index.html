@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DEAD HOURS</title>
+  <style>
+    html, body {
+      margin: 0; height: 100%;
+      background: #000;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+      font-family: Impact, 'Arial Black', sans-serif;
+      color: #f2e6c9;
+    }
+    #wrap {
+      position: fixed; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+    }
+    canvas {
+      display: block;
+    }
+    /* ── overlay effects ─────────────────────────────────────────── */
+    #vig {
+      position: fixed; inset: 0; pointer-events: none;
+      background: radial-gradient(ellipse at center, transparent 50%, rgba(14,20,26,.85) 100%);
+    }
+    #hurt {
+      position: fixed; inset: 0; pointer-events: none;
+      background: #d63a2f; opacity: 0; transition: opacity 0.05s;
+    }
+    /* ── HUD ─────────────────────────────────────────────────────── */
+    #hud {
+      position: fixed; top: 0; left: 0; right: 0;
+      padding: 10px 16px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      pointer-events: none;
+      text-shadow: 2px 2px 0 #0e141a;
+      font-size: 22px; letter-spacing: 2px;
+    }
+    #hearts {
+      display: flex; gap: 5px; margin-top: 4px; align-items: center;
+    }
+    .heart {
+      position: relative;
+      display: inline-block;
+      width: 24px; height: 24px;
+      font-size: 24px; line-height: 24px;
+    }
+    .heart-bg { color: #3a2323; }
+    .heart-fill {
+      position: absolute; top: 0; left: 0;
+      overflow: hidden; white-space: nowrap;
+      color: #d63a2f;
+      width: 100%;
+      transition: width 0.1s;
+    }
+    /* ── Keybind Legend ──────────────────────────────────────────── */
+    #keybinds {
+      position: fixed; bottom: 12px; left: 16px;
+      pointer-events: none;
+      font-family: Arial, sans-serif;
+      font-size: 13px; letter-spacing: 0.5px;
+      color: #c9bfa5;
+      background: rgba(14,20,26,0.65);
+      border: 1px solid rgba(242,230,201,0.25);
+      padding: 6px 10px;
+      text-shadow: 1px 1px 0 #0e141a;
+    }
+    #keybinds b { color: #e8c547; }
+    #combo { color: #e8c547; height: 26px; }
+    #weapon { font-size: 15px; color: #b89b6a; margin-top: 2px; letter-spacing: 1px; }
+    /* ── Boss bar ─────────────────────────────────────────────────── */
+    #boss {
+      position: fixed; top: 76px; left: 50%; transform: translateX(-50%);
+      width: 320px; text-align: center;
+      display: none;
+      text-shadow: 2px 2px 0 #0e141a; letter-spacing: 3px;
+    }
+    #bossw { height: 14px; background: #0e141a; border: 2px solid #f2e6c9; }
+    #bossb { height: 100%; width: 100%; background: #e07a35; }
+    /* ── Round banner ─────────────────────────────────────────────── */
+    #banner {
+      position: fixed; top: 28%; width: 100%; text-align: center;
+      font-size: clamp(28px, 6vw, 56px);
+      color: #e07a35; opacity: 0; pointer-events: none;
+      transition: opacity .4s;
+      letter-spacing: 6px; text-shadow: 3px 3px 0 #0e141a;
+    }
+    /* ── Map transition splash ────────────────────────────────────── */
+    #maptitle {
+      position: fixed; top: 40%; width: 100%; text-align: center;
+      font-size: clamp(22px, 4vw, 40px);
+      color: #f2e6c9; opacity: 0; pointer-events: none;
+      transition: opacity .5s;
+      letter-spacing: 4px; text-shadow: 3px 3px 0 #0e141a;
+    }
+    /* ── Overlay panel (title/gameover/upgrade/pause) ─────────────── */
+    #ov {
+      position: fixed; inset: 0;
+      background: rgba(14,20,26,.80);
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      text-align: center; padding: 20px;
+    }
+    #ov h1 {
+      font-size: clamp(34px, 9vw, 80px);
+      color: #b8572a; margin: 0 0 10px;
+      letter-spacing: 6px; text-shadow: 4px 4px 0 #0e141a;
+    }
+    #ov p {
+      max-width: 560px; line-height: 1.6;
+      color: #c9bfa5; font-size: 17px;
+      font-family: Arial, sans-serif;
+    }
+    button {
+      font: inherit; font-size: 24px;
+      padding: 12px 44px;
+      background: #b8572a; color: #f2e6c9;
+      border: 3px solid #0e141a;
+      cursor: pointer; letter-spacing: 3px; margin-top: 14px;
+    }
+    button:hover { background: #e07a35; }
+    /* ── Upgrade cards ────────────────────────────────────────────── */
+    #cards {
+      display: flex; gap: 14px; flex-wrap: wrap; justify-content: center;
+      margin-top: 10px;
+    }
+    .card {
+      background: rgba(14,20,26,.95);
+      border: 3px solid #e07a35;
+      padding: 14px 18px; width: 190px;
+      cursor: pointer;
+      display: flex; flex-direction: column; gap: 8px;
+      font-size: 20px;
+    }
+    .card:hover { background: #2a1a10; border-color: #ffd75e; }
+    .card span  { color: #c9bfa5; font-size: 15px; font-family: Arial, sans-serif; }
+    .card .num  { color: #e8c547; font-size: 13px; }
+  </style>
+</head>
+<body>
+
+<!-- canvas container -->
+<div id="wrap"></div>
+
+<!-- overlay VFX -->
+<div id="vig"></div>
+<div id="hurt"></div>
+
+<!-- HUD -->
+<div id="hud">
+  <div>
+    <div id="score">SCORE 0</div>
+    <div id="combo"></div>
+    <div id="weapon">RIFLE</div>
+  </div>
+  <div>
+    <div id="round">ROUND 1</div>
+    <div id="mapname" style="font-size:13px;color:#b89b6a;letter-spacing:2px;margin-top:2px;"></div>
+  </div>
+  <div>
+    <div>HEALTH</div>
+    <div id="hearts">
+      <span class="heart"><span class="heart-bg">&#9829;</span><span class="heart-fill">&#9829;</span></span>
+      <span class="heart"><span class="heart-bg">&#9829;</span><span class="heart-fill">&#9829;</span></span>
+      <span class="heart"><span class="heart-bg">&#9829;</span><span class="heart-fill">&#9829;</span></span>
+      <span class="heart"><span class="heart-bg">&#9829;</span><span class="heart-fill">&#9829;</span></span>
+      <span class="heart"><span class="heart-bg">&#9829;</span><span class="heart-fill">&#9829;</span></span>
+    </div>
+  </div>
+</div>
+
+<!-- Keybind Legend -->
+<div id="keybinds">
+  <b>WASD</b> Move &middot; <b>Mouse</b> Aim &middot; <b>LMB/Space</b> Shoot &middot; <b>Shift</b> Dash &middot; <b>P</b> Pause &middot; <b>M</b> Mute
+</div>
+
+<!-- Boss bar -->
+<div id="boss">
+  <div id="bossn">BOSS</div>
+  <div id="bossw"><div id="bossb"></div></div>
+</div>
+
+<!-- Round banner -->
+<div id="banner"></div>
+<!-- Map transition splash -->
+<div id="maptitle"></div>
+
+<!-- Overlay (title / gameover / upgrade / pause) -->
+<div id="ov"></div>
+
+<!-- ── Scripts (order matters — no ES modules) ─────────────────────── -->
+<!-- three.js UMD -->
+<script src="three.min.js"></script>
+
+<!-- Core: load order: palette → registry → rig → animator → map-builder → renderer → input → audio → ui -->
+<script src="palette.js"></script>
+<script src="core/registry.js"></script>
+<script src="core/rig.js"></script>
+<script src="core/animator.js"></script>
+<script src="core/map-builder.js"></script>
+<script src="core/renderer.js"></script>
+<script src="core/input.js"></script>
+<script src="core/audio.js"></script>
+<script src="core/ui.js"></script>
+
+<!-- Characters (all self-register into REGISTRY.chars) -->
+<script src="characters/player.js"></script>
+<script src="characters/zombie-walker.js"></script>
+<script src="characters/zombie-runner.js"></script>
+<script src="characters/zombie-brute.js"></script>
+<script src="characters/zombie-spitter.js"></script>
+<script src="characters/zombie-bloater.js"></script>
+<script src="characters/zombie-leaper.js"></script>
+<script src="characters/boss-juggernaut.js"></script>
+<script src="characters/boss-spore-matron.js"></script>
+<script src="characters/boss-butcher.js"></script>
+
+<!-- Maps (all self-register into REGISTRY.maps) -->
+<script src="maps/map1-dead-street.js"></script>
+<script src="maps/map2-quarantine-hospital.js"></script>
+<script src="maps/map3-rust-factory.js"></script>
+
+<!-- Zombie intro cards & world targeting marker -->
+<script src="core/intro.js"></script>
+
+<!-- Main game logic -->
+<script src="game.js"></script>
+
+</body>
+</html>
