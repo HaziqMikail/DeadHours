@@ -769,9 +769,14 @@
     gpxGameOver(score);
     UI.showPanel(
       'YOU DIED',
-      'Score: ' + score + '<br>Round ' + round + ' (' + (currentMap ? currentMap.name : '') + ') &middot; Kills: ' + kills + '<br>Best: ' + hi,
+      '<div style="display:flex;flex-direction:column;gap:8px;font-size:16px;">' +
+      '  <div>SCORE: <b style="color:#ffd75e;font-size:22px;letter-spacing:1px;">' + score + '</b></div>' +
+      '  <div style="color:#c9bfa5;">Round ' + round + ' (' + (currentMap ? currentMap.name : '') + ') &middot; Kills: ' + kills + '</div>' +
+      '  <div style="color:#e8c547;letter-spacing:1px;margin-top:2px;">BEST: ' + hi + '</div>' +
+      '</div>',
       'RESTART',
-      startNewRun
+      startNewRun,
+      'danger-theme'
     );
   }
 
@@ -1140,6 +1145,7 @@
       if (z.cd <= 0 && dist < z.r + 0.55) {
         z.cd = 0.85;
         hurtPlayer(z.dmg);
+        AUD.playZombieAttack();
         if (st !== 'play') return;
       }
     }
@@ -1349,10 +1355,13 @@
 
   UI.showPanel(
     'DEAD HOURS',
-    'Fight through 3 maps (15 rounds). Upgrades drop after each boss.' +
-    (hi ? '<br><span style="color:#e8c547;letter-spacing:1px;font-size:15px;">Best Score: ' + hi + '</span>' : ''),
+    '<div style="font-size:16px;line-height:1.6;color:#c9bfa5;">' +
+    '  Fight through 3 maps (15 rounds).<br>Upgrades drop after each boss.' +
+    '</div>' +
+    (hi ? '<div style="margin-top:10px;color:#e8c547;letter-spacing:1.5px;font-size:15px;">BEST: ' + hi + '</div>' : ''),
     'START',
-    startNewRun
+    startNewRun,
+    'start-theme'
   );
 
   loop();

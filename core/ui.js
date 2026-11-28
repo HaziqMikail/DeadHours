@@ -102,11 +102,21 @@
     elBoss.style.display = 'none';
   }
 
-  function showPanel(title, bodyHtml, btnText, onBtnClick) {
+  function showPanel(title, bodyHtml, btnText, onBtnClick, theme) {
+    const isOver = title.toLowerCase().includes('died') || title.toLowerCase().includes('game over');
+    const isWin = title.toLowerCase().includes('survived') || title.toLowerCase().includes('victory') || title.toLowerCase().includes('win') || title.toLowerCase().includes('cleared');
+    const themeClass = theme ? theme : (isOver ? 'danger-theme' : isWin ? 'win-theme' : 'start-theme');
+    const titleColor = isOver ? '#d63a2f' : isWin ? '#ffd75e' : '#e07a35';
+
     elOverlay.innerHTML =
-      '<h1>' + title + '</h1>' +
-      '<p>' + bodyHtml + '</p>' +
-      '<button id="ov-btn">' + btnText + '</button>';
+      '<div class="panel-box ' + themeClass + '">' +
+      '  <h1 style="color:' + titleColor + ';margin:0;font-size:clamp(30px, 6vw, 54px);letter-spacing:4px;text-shadow:3px 3px 0 #0e141a;">' + title + '</h1>' +
+      '  <div class="panel-divider"></div>' +
+      '  <div class="panel-content">' + bodyHtml + '</div>' +
+      '  <div class="panel-btn-row">' +
+      '    <button id="ov-btn">' + btnText + '</button>' +
+      '  </div>' +
+      '</div>';
     elOverlay.style.display = 'flex';
     $('ov-btn').onclick = function () {
       if (window.AUDIO) window.AUDIO.init();
@@ -117,22 +127,28 @@
   function showExtraButton(label, onClick) {
     const btn = document.createElement('button');
     btn.textContent = label;
-    btn.style.marginLeft = '12px';
     btn.style.background = '#3aa0a8';
     btn.onclick = function () {
       if (window.AUDIO) window.AUDIO.init();
       if (onClick) onClick();
     };
-    const existing = $('ov-btn');
-    if (existing && existing.parentNode) {
-      existing.parentNode.appendChild(btn);
+    const row = elOverlay.querySelector('.panel-btn-row');
+    if (row) {
+      row.appendChild(btn);
+    } else {
+      const existing = $('ov-btn');
+      if (existing && existing.parentNode) {
+        existing.parentNode.appendChild(btn);
+      }
     }
   }
 
   function showUpgrades(cards, onPick) {
     elOverlay.innerHTML =
-      '<h1>BOSS DEFEATED — CHOOSE UPGRADE</h1>' +
-      '<div id="cards">' +
+      '<div class="panel-box start-theme" style="max-width:740px;width:95%;padding:24px 26px;">' +
+      '  <h1 style="color:#e07a35;margin:0;font-size:clamp(22px, 4vw, 36px);letter-spacing:3px;text-shadow:2px 2px 0 #0e141a;">BOSS DEFEATED — CHOOSE UPGRADE</h1>' +
+      '  <div class="panel-divider"></div>' +
+      '  <div id="cards">' +
       cards.map(function (u, i) {
         const badge = u.rare ? ' <span style="color:#ffd75e;font-size:13px;">[RARE]</span>' : '';
         return '<div class="card" data-i="' + i + '">' +
@@ -141,6 +157,7 @@
           '<span>' + u.desc + '</span>' +
           '</div>';
       }).join('') +
+      '  </div>' +
       '</div>';
     elOverlay.style.display = 'flex';
     elOverlay.querySelectorAll('.card').forEach(function (el) {

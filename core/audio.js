@@ -117,7 +117,70 @@
   }
 
   function playHurt() {
-    tone(95, 0.24, 'sawtooth', 0.08, -45);
+    if (muted || !ac) return;
+    const t = ac.currentTime;
+
+    // 1. Flesh crunch / bite tear (filtered noise impact)
+    if (noiseBuf) {
+      const src = ac.createBufferSource();
+      src.buffer = noiseBuf;
+      const filter = ac.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(1400, t);
+      filter.frequency.exponentialRampToValueAtTime(320, t + 0.12);
+
+      const ng = ac.createGain();
+      ng.gain.setValueAtTime(0.22, t);
+      ng.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+
+      src.connect(filter);
+      filter.connect(ng);
+      ng.connect(ac.destination);
+      src.start(t);
+      src.stop(t + 0.14);
+    }
+
+    // 2. Heavy flesh impact punch
+    const o = ac.createOscillator();
+    const g = ac.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(150, t);
+    o.frequency.exponentialRampToValueAtTime(42, t + 0.17);
+    g.gain.setValueAtTime(0.18, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    o.connect(g);
+    g.connect(ac.destination);
+    o.start(t);
+    o.stop(t + 0.19);
+
+    // 3. Pained vocal gasp / grunt undertone
+    const og = ac.createOscillator();
+    const gg = ac.createGain();
+    og.type = 'triangle';
+    og.frequency.setValueAtTime(130, t + 0.02);
+    og.frequency.exponentialRampToValueAtTime(75, t + 0.22);
+    gg.gain.setValueAtTime(0.14, t + 0.02);
+    gg.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+    og.connect(gg);
+    gg.connect(ac.destination);
+    og.start(t + 0.02);
+    og.stop(t + 0.23);
+  }
+
+  function playZombieAttack() {
+    if (muted || !ac) return;
+    const t = ac.currentTime;
+    const o = ac.createOscillator();
+    const g = ac.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(190 + Math.random() * 40, t);
+    o.frequency.exponentialRampToValueAtTime(65, t + 0.15);
+    g.gain.setValueAtTime(0.12, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+    o.connect(g);
+    g.connect(ac.destination);
+    o.start(t);
+    o.stop(t + 0.16);
   }
 
   function playDash() {
@@ -166,6 +229,7 @@
     playGroan,
     playRise,
     playHurt,
+    playZombieAttack,
     playDash,
     playExplosion,
     playPickup,
