@@ -71,7 +71,7 @@
         wet.connect(master);
 
         // 2 seconds of white noise, sliced at random offsets for every burst
-        const len = Math.floor(ac.sampleRate * 2);
+        const len = Math.floor(ac.sampleRate * 4);   // longer than the longest voice (boss roar ~2.1s)
         noiseBuf = ac.createBuffer(1, len, ac.sampleRate);
         const data = noiseBuf.getChannelData(0);
         for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
@@ -137,6 +137,12 @@
     }
   }
 
+  // Random start point inside the noise buffer for a slice of `need` seconds. Never negative
+  // (a negative offset makes start() throw), even if a sound is longer than the buffer.
+  function noiseOffset(need) {
+    return Math.max(0, Math.random() * (noiseBuf.duration - need));
+  }
+
   // Filtered noise burst. o: dur, type, f0, f1?, q?, vol, att?, wet?, pan?
   function nz(t, o) {
     const att = o.att || 0.002;
@@ -152,7 +158,7 @@
     src.connect(f);
     f.connect(g);
     route(g, o);
-    src.start(t, Math.random() * (noiseBuf.duration - o.dur - 0.2), att + o.dur + 0.05);
+    src.start(t, noiseOffset(o.dur + 0.2), att + o.dur + 0.05);
   }
 
   // Oscillator with pitch slide. o: type, f0, f1?, dur, vol, att?, wet?, pan?
@@ -458,7 +464,7 @@
     const end = t + dur + 0.1;
     o1.start(t); o2.start(t); vibLfo.start(t);
     o1.stop(end); o2.stop(end); vibLfo.stop(end);
-    nsrc.start(t, Math.random() * (noiseBuf.duration - dur - 0.3), dur + 0.1);
+    nsrc.start(t, noiseOffset(dur + 0.3), dur + 0.1);
 
     // Extras by event
     if (ev === 'death') {
