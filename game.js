@@ -18,22 +18,57 @@
   const scene = REN.scene;
   const cam = REN.cam;
 
-  /* ── GamePix SDK Hooks (single place) ───────────────────────────── */
-  function gpxStart() {
-    try { if (window.GamePix && window.GamePix.happyMoment) window.GamePix.happyMoment(); } catch (e) {}
+  /* ── GamePix SDK v3 hooks (single place; all safe if SDK is absent) ─ */
+  const GPX = () => window.GamePix;
+  let sdkPaused = false;
+  let sdkLoaded = false;
+
+  function gpxCall(fn) {
+    try { fn(GPX()); } catch (e) {}
   }
-  function gpxPause() {
-    try { if (window.GamePix && window.GamePix.pause) window.GamePix.pause(); } catch (e) {}
+  function gpxLoaded() {
+    if (sdkLoaded) return;
+    sdkLoaded = true;
+    gpxCall(function (g) {
+      if (!g || !g.lifecycle) return;
+      g.lifecycle.loading(100);
+      const p = g.lifecycle.loaded();
+      if (p && p.catch) p.catch(function () {});
+    });
   }
-  function gpxResume() {
-    try { if (window.GamePix && window.GamePix.resume) window.GamePix.resume(); } catch (e) {}
+  function gpxGameStart() {
+    gpxCall(function (g) { if (g && g.lifecycle) g.lifecycle.gameStart(); });
   }
-  function gpxGameOver(finalScore) {
-    try {
-      if (window.GamePix && window.GamePix.updateScore) window.GamePix.updateScore(finalScore);
-      if (window.GamePix && window.GamePix.gameOver) window.GamePix.gameOver();
-    } catch (e) {}
+  function gpxHappy(type) {
+    gpxCall(function (g) { if (sdkLoaded && g && g.happyMoment) g.happyMoment(type); });
   }
+  function gpxSad(type) {
+    gpxCall(function (g) { if (sdkLoaded && g && g.sadMoment) g.sadMoment(type); });
+  }
+  function gpxScore(n) {
+    gpxCall(function (g) { if (sdkLoaded && g && g.updateScore) g.updateScore(n); });
+  }
+  function gpxLevel(n) {
+    gpxCall(function (g) { if (sdkLoaded && g && g.updateLevel) g.updateLevel(n); });
+  }
+  // GamePix sends pause/resume around ads and Player overlays. Idempotent.
+  function onSdkPause() {
+    if (sdkPaused) return;
+    sdkPaused = true;
+    AUD.suspend();
+  }
+  function onSdkResume() {
+    if (!sdkPaused) return;
+    sdkPaused = false;
+    clock.getDelta(); // discard the time spent paused
+    if (st !== 'paused') AUD.resume();
+  }
+  gpxCall(function (g) {
+    if (g && g.events && g.events.on) {
+      g.events.on('pause', onSdkPause);
+      g.events.on('resume', onSdkResume);
+    }
+  });
 
   /* ── Helpers ─────────────────────────────────────────────────────── */
   const R = (a, b) => a + Math.random() * (b - a);
@@ -108,28 +143,31 @@
     const sx = pp.x + aim.x * 1.55;
     const sz = pp.z + aim.z * 1.55;
     const maxDist = 28;
-    const step = 0.35;
+    const step = 0.5;
     let dist = maxDist;
     let hit = false;
 
     for (let d = step; d <= maxDist; d += step) {
-      const rx = sx + aim.x * d;
-      const rz = sz + aim.z * d;
-      if (pointHitsWall(rx, rz)) {
+      if (pointHitsWall(sx + aim.x * d, sz + aim.z * d)) {
         dist = d;
         hit = true;
         break;
       }
-      for (let i = 0; i < zombies.length; i++) {
-        const z = zombies[i];
-        if (z.dead || z.rising) continue;
-        if (Math.hypot(z.x - rx, z.z - rz) < z.r + 0.18) {
-          dist = d;
-          hit = true;
-          break;
-        }
+    }
+    // Nearest zombie along the ray (analytic ray-vs-circle)
+    for (let i = 0; i < zombies.length; i++) {
+      const z = zombies[i];
+      if (z.dead || z.rising) continue;
+      const ox = z.x - sx;
+      const oz = z.z - sz;
+      const t = ox * aim.x + oz * aim.z;
+      if (t <= 0 || t >= dist) continue;
+      const rr = z.r + 0.18;
+      const perp2 = ox * ox + oz * oz - t * t;
+      if (perp2 < rr * rr) {
+        dist = Math.max(0.1, t - Math.sqrt(rr * rr - perp2));
+        hit = true;
       }
-      if (hit) break;
     }
 
     laserBeam.visible = true;
@@ -288,9 +326,21 @@
     return 3; // Rounds 3, 4, 5 have all 3 sections (Round 5 seals boss arena)
   }
 
+  // Free per-map GPU resources (floor texture/geometry/material). Shared RIG caches are kept.
+  function disposeMap(map) {
+    map.group.traverse(function (o) {
+      if (o.geometry && o.geometry.type === 'PlaneGeometry') o.geometry.dispose();
+      if (o.material && o.material.map) {
+        o.material.map.dispose();
+        o.material.dispose();
+      }
+    });
+  }
+
   function loadMap(idx, seed, localRound) {
     if (currentMap) {
       scene.remove(currentMap.group);
+      disposeMap(currentMap);
     }
     clearAmbParticles();
 
@@ -576,6 +626,7 @@
 
     if (z.isBoss) {
       UI.hideBossBar();
+      gpxHappy('boss_defeated');
     }
 
     if (Math.random() < CF.pickupChance) {
@@ -594,14 +645,19 @@
     }
   }
 
-  function hurtPlayer(dmg) {
+  // dot=true: continuous damage (acid) — amount is already scaled by dt, no i-frames/sound spam.
+  function hurtPlayer(dmg, dot) {
     if (iframes > 0 || st !== 'play') return;
-    iframes = 0.4;
     hp -= dmg;
     combo = 0;
-    hurtFlash = 1.0;
-    shake = Math.max(shake, 0.45);
-    AUD.playHurt();
+    if (dot) {
+      hurtFlash = Math.max(hurtFlash, 0.25);
+    } else {
+      iframes = 0.4;
+      hurtFlash = 1.0;
+      shake = Math.max(shake, 0.45);
+      AUD.playHurt();
+    }
     if (hp <= 0) {
       hp = 0;
       gameOver();
@@ -755,18 +811,21 @@
     dashT = 0;
     dashCd = 0;
     if (window.INTRO) window.INTRO.reset();
-    gpxStart();
+    gpxGameStart();
     startRound(true);
   }
 
   function gameOver() {
     st = 'over';
+    const isNewBest = score > hi;
     if (score > hi) {
       hi = score;
       try { localStorage.setItem('dh3_hi', String(hi)); } catch (e) {}
     }
     AUD.playGameOver();
-    gpxGameOver(score);
+    gpxScore(score);
+    if (isNewBest) gpxHappy('high_score');
+    gpxSad('game_over');
     UI.showPanel(
       'YOU DIED',
       '<div style="display:flex;flex-direction:column;gap:8px;font-size:16px;">' +
@@ -782,6 +841,8 @@
 
   function showWinScreen() {
     st = 'win';
+    gpxScore(score);
+    gpxHappy('city_cleared');
     if (score > hi) {
       hi = score;
       try { localStorage.setItem('dh3_hi', String(hi)); } catch (e) {}
@@ -804,7 +865,7 @@
     if (window.INTRO && window.INTRO.isPaused()) return;
     if (st === 'play') {
       st = 'paused';
-      gpxPause();
+      AUD.suspend();
       UI.showPanel('PAUSED', 'WASD move &middot; Mouse aim &middot; LMB shoot &middot; Shift dash &middot; M mute', 'RESUME', resumeGame);
     }
   }
@@ -812,7 +873,7 @@
   function resumeGame() {
     if (st === 'paused') {
       st = 'play';
-      gpxResume();
+      if (!sdkPaused) AUD.resume();
       UI.hideOverlay();
     }
   }
@@ -931,7 +992,8 @@
     // 4. Spawning via ground emergence
     waveWait -= dt;
     spawnT -= dt;
-    const risingCount = zombies.filter(z => z.rising).length;
+    let risingCount = 0;
+    for (let i = 0; i < zombies.length; i++) if (zombies[i].rising) risingCount++;
     const localR = getMapLocalRound(round);
 
     if (waveWait <= 0 && queue.length && spawnT <= 0 && zombies.length < CF.maxZombies && risingCount < CF.maxSimultaneousRises) {
@@ -952,17 +1014,21 @@
     for (let i = bullets.length - 1; i >= 0; i--) {
       const b = bullets[i];
       const bp = b.m.position;
-      bp.x += b.vx * dt;
-      bp.z += b.vz * dt;
       b.life -= dt;
+      let dead = b.life <= 0;
+      const stepN = Math.max(1, Math.ceil(Math.hypot(b.vx, b.vz) * dt / 0.4));
+      const sdt = dt / stepN;
 
-      let dead = b.life <= 0 || pointHitsWall(bp.x, bp.z);
-      if (dead && b.life > 0) {
-        burst(bp.x, 1.1, bp.z, P.muzzle, 3);
-      }
-
-      if (!dead) {
-        for (const z of zombies.slice()) {
+      for (let n = 0; n < stepN && !dead; n++) {
+        bp.x += b.vx * sdt;
+        bp.z += b.vz * sdt;
+        if (pointHitsWall(bp.x, bp.z)) {
+          dead = true;
+          burst(bp.x, 1.1, bp.z, P.muzzle, 3);
+          break;
+        }
+        for (let zi = zombies.length - 1; zi >= 0; zi--) {
+          const z = zombies[zi];
           if (z.dead || z.rising) continue;
           if (b.hit.indexOf(z) !== -1) continue;
           if (Math.hypot(z.x - bp.x, z.z - bp.z) < z.r + 0.25) {
@@ -1183,14 +1249,9 @@
         }
       } else {
         h.life -= dt;
-        if (dp < h.r && iframes <= 0) {
-          hp -= h.dmg * dt;
-          hurtFlash = Math.max(hurtFlash, 0.25);
-          if (hp <= 0) {
-            hp = 0;
-            gameOver();
-            return;
-          }
+        if (dp < h.r) {
+          hurtPlayer(h.dmg * dt, true);
+          if (st !== 'play') return;
         }
         if (h.life <= 0) {
           scene.remove(h.m);
@@ -1292,6 +1353,7 @@
         hp = S.maxHp;
         offerBossUpgrades();
       } else {
+        gpxLevel(round);
         round++;
         startRound(false);
       }
@@ -1306,7 +1368,7 @@
     const dt = Math.min(0.05, clock.getDelta());
 
     const isIntroPaused = window.INTRO && window.INTRO.isPaused();
-    if (st === 'play' && !isIntroPaused) {
+    if (st === 'play' && !isIntroPaused && !sdkPaused) {
       update(dt);
     }
     if (!isIntroPaused) {
@@ -1363,4 +1425,5 @@
   );
 
   loop();
+  gpxLoaded();
 }());

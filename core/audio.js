@@ -30,6 +30,14 @@
     }
   }
 
+  function suspend() {
+    if (ac && ac.state === 'running') ac.suspend().catch(function () {});
+  }
+
+  function resume() {
+    if (ac && ac.state === 'suspended') ac.resume().catch(function () {});
+  }
+
   function isMuted() {
     return muted;
   }
@@ -223,6 +231,8 @@
     init,
     isMuted,
     toggleMute,
+    suspend,
+    resume,
     playShoot,
     playHit,
     playKill,

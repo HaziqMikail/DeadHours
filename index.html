@@ -412,6 +412,10 @@
   <div id="ov"></div>
 
   <!-- ── Scripts (order matters — no ES modules) ─────────────────────── -->
+  <!-- GamePix SDK v3 — must load first (storage sync) -->
+  <script>window.GamePixConfig = { lifecycle: 'manual' };</script>
+  <script src="https://integration.gamepix.com/sdk/v3/gamepix.sdk.js"></script>
+
   <!-- three.js UMD -->
   <script src="three.min.js"></script>
 
