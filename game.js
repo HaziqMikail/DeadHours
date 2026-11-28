@@ -1355,9 +1355,7 @@
 
   UI.showPanel(
     'DEAD HOURS',
-    '<div style="font-size:16px;line-height:1.6;color:#c9bfa5;">' +
-    '  Fight through 3 maps (15 rounds).<br>Upgrades drop after each boss.' +
-    '</div>' +
+    '<p style="margin:0;font-size:16px;line-height:1.6;color:#c9bfa5;">Zombies crawl out of the ground. Survive 5 rounds, beat the boss, and move on to the next zone.</p>' +
     (hi ? '<div style="margin-top:10px;color:#e8c547;letter-spacing:1.5px;font-size:15px;">BEST: ' + hi + '</div>' : ''),
     'START',
     startNewRun,
